@@ -13,8 +13,15 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.outlined.Check
+import androidx.compose.material3.Icon
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Switch
 import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material3.Text
@@ -27,28 +34,40 @@ import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import com.deskhub.app.core.datastore.ThemeMode
+import com.deskhub.app.core.datastore.UserPreferences
 import com.deskhub.app.core.design.DeskHubTheme
 import com.deskhub.app.di.ServiceLocator
+import com.deskhub.app.domain.weather.WeatherLocation
 
 @Composable
 fun SettingsScreen(serviceLocator: ServiceLocator, modifier: Modifier = Modifier) {
     val vm: SettingsViewModel = viewModel(
-        factory = SettingsViewModel.Factory(serviceLocator.preferencesRepository),
+        factory = SettingsViewModel.Factory(
+            serviceLocator.preferencesRepository,
+            serviceLocator.weatherRepository,
+        ),
     )
     val prefs by vm.preferences.collectAsStateWithLifecycle()
+    val weatherLocation by vm.weatherLocation.collectAsStateWithLifecycle()
     SettingsContent(
         prefs = prefs,
+        weatherLocation = weatherLocation,
         onSelectTheme = vm::setThemeMode,
         onToggleKeepScreenOn = vm::setKeepScreenOn,
+        onLocationQueryChange = vm::onLocationQueryChange,
+        onSelectLocation = vm::selectLocation,
         modifier = modifier,
     )
 }
 
 @Composable
 fun SettingsContent(
-    prefs: com.deskhub.app.core.datastore.UserPreferences,
+    prefs: UserPreferences,
+    weatherLocation: WeatherLocationUiState,
     onSelectTheme: (ThemeMode) -> Unit,
     onToggleKeepScreenOn: (Boolean) -> Unit,
+    onLocationQueryChange: (String) -> Unit,
+    onSelectLocation: (WeatherLocation) -> Unit,
     modifier: Modifier = Modifier,
 ) {
     val colors = DeskHubTheme.colors
@@ -58,6 +77,7 @@ fun SettingsContent(
     Column(
         modifier = modifier
             .fillMaxSize()
+            .verticalScroll(rememberScrollState())
             .padding(horizontal = spacing.screenHorizontal, vertical = spacing.screenVertical),
     ) {
         Text("Settings", style = typography.headline, color = colors.textPrimary)
@@ -71,6 +91,15 @@ fun SettingsContent(
                 "Day starts at ${prefs.dayStartHour}:00, night at ${prefs.nightStartHour}:00.",
             style = typography.bodySmall,
             color = colors.textSecondary,
+        )
+
+        Spacer(Modifier.height(spacing.xl))
+
+        SectionLabel("Weather location")
+        WeatherLocationField(
+            state = weatherLocation,
+            onQueryChange = onLocationQueryChange,
+            onSelect = onSelectLocation,
         )
 
         Spacer(Modifier.height(spacing.xl))
@@ -99,6 +128,90 @@ fun SettingsContent(
         )
     }
 }
+
+@Composable
+private fun WeatherLocationField(
+    state: WeatherLocationUiState,
+    onQueryChange: (String) -> Unit,
+    onSelect: (WeatherLocation) -> Unit,
+) {
+    val colors = DeskHubTheme.colors
+    val typography = DeskHubTheme.typography
+    val spacing = DeskHubTheme.spacing
+
+    state.selected?.let { selected ->
+        Text(
+            text = "Current: ${formatLocation(selected)}",
+            style = typography.body,
+            color = colors.textPrimary,
+        )
+        Spacer(Modifier.height(spacing.sm))
+    }
+
+    OutlinedTextField(
+        value = state.query,
+        onValueChange = onQueryChange,
+        singleLine = true,
+        placeholder = { Text("Search city", color = colors.textMuted) },
+        modifier = Modifier.fillMaxWidth(),
+        colors = OutlinedTextFieldDefaults.colors(
+            focusedTextColor = colors.textPrimary,
+            unfocusedTextColor = colors.textPrimary,
+            focusedBorderColor = colors.accent,
+            unfocusedBorderColor = colors.divider,
+            cursorColor = colors.accent,
+        ),
+    )
+
+    if (state.searching) {
+        Spacer(Modifier.height(spacing.sm))
+        Text("Searching...", style = typography.bodySmall, color = colors.textMuted)
+    }
+
+    state.results.forEach { location ->
+        LocationRow(
+            location = location,
+            selected = location == state.selected,
+            onClick = { onSelect(location) },
+        )
+    }
+}
+
+@Composable
+private fun LocationRow(location: WeatherLocation, selected: Boolean, onClick: () -> Unit) {
+    val colors = DeskHubTheme.colors
+    val typography = DeskHubTheme.typography
+    val spacing = DeskHubTheme.spacing
+    Row(
+        verticalAlignment = Alignment.CenterVertically,
+        modifier = Modifier
+            .fillMaxWidth()
+            .clickable(onClick = onClick)
+            .padding(vertical = spacing.sm),
+    ) {
+        Text(
+            text = formatLocation(location),
+            style = typography.body,
+            color = if (selected) colors.accent else colors.textPrimary,
+            modifier = Modifier.weight(1f),
+        )
+        if (selected) {
+            Icon(
+                imageVector = Icons.Outlined.Check,
+                contentDescription = null,
+                tint = colors.accent,
+                modifier = Modifier.size(20.dp),
+            )
+        }
+    }
+}
+
+private fun formatLocation(location: WeatherLocation): String =
+    listOfNotNull(
+        location.name,
+        location.admin1,
+        location.country,
+    ).joinToString(" · ")
 
 @Composable
 private fun SectionLabel(label: String) {
