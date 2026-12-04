@@ -85,6 +85,9 @@ dependencies {
     implementation(libs.okhttp)
     implementation(libs.kotlinx.serialization.json)
 
+    // Icones de clima animados (Meteocons via Lottie)
+    implementation(libs.lottie.compose)
+
     testImplementation(libs.junit)
 
     debugImplementation(libs.androidx.compose.ui.tooling)

@@ -96,7 +96,10 @@ fun AppScaffold(serviceLocator: ServiceLocator, modifier: Modifier = Modifier) {
             userScrollEnabled = awake,
         ) { page ->
             when (destinations[page]) {
-                DeskHubDestination.Home -> HomeScreen(serviceLocator)
+                DeskHubDestination.Home -> HomeScreen(
+                    serviceLocator = serviceLocator,
+                    active = pagerState.currentPage == page,
+                )
                 DeskHubDestination.Agenda -> AgendaScreen(serviceLocator)
                 DeskHubDestination.Notes -> NotesScreen(serviceLocator)
                 DeskHubDestination.Settings -> SettingsScreen(serviceLocator)
