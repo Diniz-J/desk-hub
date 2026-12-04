@@ -3,13 +3,17 @@ package com.deskhub.app.core.design
 import androidx.compose.material3.Typography
 import androidx.compose.runtime.Immutable
 import androidx.compose.runtime.staticCompositionLocalOf
+import androidx.compose.ui.text.ExperimentalTextApi
 import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.font.Font
 import androidx.compose.ui.text.font.FontFamily
+import androidx.compose.ui.text.font.FontVariation
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.sp
+import com.deskhub.app.R
 
 /**
- * Typography is intentionally restrained: a single sans-serif family with
+ * Typography is intentionally restrained: Rubik as a single family with
  * clear hierarchy. The clock gets its own display style so it keeps the
  * same weight across the app.
  */
@@ -24,13 +28,21 @@ data class DeskHubTypography(
     val label: TextStyle,
 )
 
-private val family = FontFamily.SansSerif
+// Rubik e uma fonte variavel: um unico arquivo serve todos os pesos via eixo wght.
+// variationSettings ainda e API experimental do Compose, dai o opt-in.
+@OptIn(ExperimentalTextApi::class)
+private val Rubik = FontFamily(
+    Font(R.font.rubik_variable, weight = FontWeight.Normal, variationSettings = FontVariation.Settings(FontVariation.weight(400))),
+    Font(R.font.rubik_variable, weight = FontWeight.Medium, variationSettings = FontVariation.Settings(FontVariation.weight(500))),
+)
+
+private val family = Rubik
 
 internal val DefaultDeskHubTypography = DeskHubTypography(
     clock = TextStyle(
         fontFamily = family,
-        fontWeight = FontWeight.Light,
-        fontSize = 140.sp,
+        fontWeight = FontWeight.Medium,
+        fontSize = 200.sp,
         letterSpacing = (-4).sp,
     ),
     date = TextStyle(
