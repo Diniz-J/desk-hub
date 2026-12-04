@@ -30,6 +30,7 @@ import com.deskhub.app.di.ServiceLocator
 import com.deskhub.app.features.agenda.AgendaScreen
 import com.deskhub.app.features.home.HomeScreen
 import com.deskhub.app.features.notes.NotesScreen
+import com.deskhub.app.features.settings.SettingsScreen
 import kotlinx.coroutines.launch
 
 /**
@@ -59,8 +60,7 @@ fun AppScaffold(serviceLocator: ServiceLocator, modifier: Modifier = Modifier) {
                 DeskHubDestination.Home -> HomeScreen(serviceLocator)
                 DeskHubDestination.Agenda -> AgendaScreen(serviceLocator)
                 DeskHubDestination.Notes -> NotesScreen(serviceLocator)
-                // Settings still a placeholder; replaced in the next commit.
-                DeskHubDestination.Settings -> ComingSoon(DeskHubDestination.Settings)
+                DeskHubDestination.Settings -> SettingsScreen(serviceLocator)
             }
         }
         PageIndicator(
@@ -70,24 +70,6 @@ fun AppScaffold(serviceLocator: ServiceLocator, modifier: Modifier = Modifier) {
             onLabelClick = { index ->
                 scope.launch { pagerState.animateScrollToPage(index) }
             },
-        )
-    }
-}
-
-@Composable
-private fun ComingSoon(destination: DeskHubDestination) {
-    val colors = DeskHubTheme.colors
-    val typography = DeskHubTheme.typography
-    Box(
-        modifier = Modifier
-            .fillMaxSize()
-            .background(colors.background),
-        contentAlignment = Alignment.Center,
-    ) {
-        Text(
-            text = destination.label,
-            style = typography.headline,
-            color = colors.textPrimary,
         )
     }
 }
