@@ -2,6 +2,7 @@ package com.deskhub.app.core.navigation
 
 enum class DeskHubDestination(val label: String) {
     Home("Home"),
+    Weather("Weather"),
     Agenda("Agenda"),
     Notes("Notes"),
     Settings("Settings"),

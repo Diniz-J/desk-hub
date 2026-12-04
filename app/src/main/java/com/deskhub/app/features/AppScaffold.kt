@@ -40,6 +40,7 @@ import com.deskhub.app.features.agenda.AgendaScreen
 import com.deskhub.app.features.home.HomeScreen
 import com.deskhub.app.features.notes.NotesScreen
 import com.deskhub.app.features.settings.SettingsScreen
+import com.deskhub.app.features.weather.WeatherScreen
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 
@@ -96,10 +97,8 @@ fun AppScaffold(serviceLocator: ServiceLocator, modifier: Modifier = Modifier) {
             userScrollEnabled = awake,
         ) { page ->
             when (destinations[page]) {
-                DeskHubDestination.Home -> HomeScreen(
-                    serviceLocator = serviceLocator,
-                    active = pagerState.currentPage == page,
-                )
+                DeskHubDestination.Home -> HomeScreen(serviceLocator)
+                DeskHubDestination.Weather -> WeatherScreen(serviceLocator)
                 DeskHubDestination.Agenda -> AgendaScreen(serviceLocator)
                 DeskHubDestination.Notes -> NotesScreen(serviceLocator)
                 DeskHubDestination.Settings -> SettingsScreen(serviceLocator)

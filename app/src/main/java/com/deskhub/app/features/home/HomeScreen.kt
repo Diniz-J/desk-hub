@@ -31,7 +31,9 @@ import androidx.lifecycle.viewmodel.compose.viewModel
 import com.deskhub.app.core.design.DeskHubTheme
 import com.deskhub.app.di.ServiceLocator
 import com.deskhub.app.domain.model.CalendarEvent
-import com.deskhub.app.domain.weather.WeatherCondition
+import com.deskhub.app.features.weather.WeatherIcon
+import com.deskhub.app.features.weather.displayLabel
+import com.deskhub.app.features.weather.weatherLottieRes
 import java.time.ZoneId
 import java.time.format.DateTimeFormatter
 import java.util.Locale
@@ -41,7 +43,6 @@ import kotlin.math.roundToInt
 fun HomeScreen(
     serviceLocator: ServiceLocator,
     modifier: Modifier = Modifier,
-    active: Boolean = true,
 ) {
     val vm: HomeViewModel = viewModel(
         factory = HomeViewModel.Factory(
@@ -51,15 +52,13 @@ fun HomeScreen(
         ),
     )
     val state by vm.uiState.collectAsStateWithLifecycle()
-    // A animacao do clima so corre quando a Home e a pagina ativa.
-    HomeContent(state = state, modifier = modifier, weatherAnimating = active)
+    HomeContent(state = state, modifier = modifier)
 }
 
 @Composable
 fun HomeContent(
     state: HomeUiState,
     modifier: Modifier = Modifier,
-    weatherAnimating: Boolean = true,
 ) {
     val colors = DeskHubTheme.colors
     val typography = DeskHubTheme.typography
@@ -112,7 +111,7 @@ fun HomeContent(
                 }
             }
 
-            WeatherHighlight(state = state.weather, animating = weatherAnimating)
+            WeatherHighlight(state = state.weather)
         }
 
         Spacer(Modifier.weight(1f))
@@ -126,7 +125,6 @@ fun HomeContent(
 @Composable
 private fun WeatherHighlight(
     state: WeatherTileState,
-    animating: Boolean,
     modifier: Modifier = Modifier,
 ) {
     val colors = DeskHubTheme.colors
@@ -138,10 +136,10 @@ private fun WeatherHighlight(
             val current = state.weather.current
             Column(horizontalAlignment = Alignment.End, modifier = modifier) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
-                    AnimatedWeatherIcon(
+                    WeatherIcon(
                         resId = weatherLottieRes(current.condition, current.isDay),
                         size = 120.dp,
-                        playing = animating,
+                        animate = false,
                     )
                     Spacer(Modifier.width(spacing.sm))
                     Text(
@@ -156,7 +154,7 @@ private fun WeatherHighlight(
                     color = colors.textSecondary,
                 )
                 Text(
-                    text = "${current.condition.label()} · feels ${current.apparentTemperature.roundToInt()}°",
+                    text = "${current.condition.displayLabel()} · feels ${current.apparentTemperature.roundToInt()}°",
                     style = typography.body.copy(fontSize = 18.sp),
                     color = colors.textMuted,
                 )
@@ -255,25 +253,6 @@ private fun AmbientTile(
             color = if (muted) colors.textSecondary else colors.textPrimary,
         )
     }
-}
-
-// Rotulo curto (em ingles, como o restante da Home) para a condicao de clima.
-private fun WeatherCondition.label(): String = when (this) {
-    WeatherCondition.CLEAR -> "Clear"
-    WeatherCondition.MAINLY_CLEAR -> "Mostly clear"
-    WeatherCondition.PARTLY_CLOUDY -> "Partly cloudy"
-    WeatherCondition.OVERCAST -> "Overcast"
-    WeatherCondition.FOG -> "Fog"
-    WeatherCondition.DRIZZLE -> "Drizzle"
-    WeatherCondition.FREEZING_DRIZZLE -> "Freezing drizzle"
-    WeatherCondition.RAIN -> "Rain"
-    WeatherCondition.FREEZING_RAIN -> "Freezing rain"
-    WeatherCondition.SNOW -> "Snow"
-    WeatherCondition.RAIN_SHOWERS -> "Rain showers"
-    WeatherCondition.SNOW_SHOWERS -> "Snow showers"
-    WeatherCondition.THUNDERSTORM -> "Thunderstorm"
-    WeatherCondition.THUNDERSTORM_HAIL -> "Thunderstorm, hail"
-    WeatherCondition.UNKNOWN -> "—"
 }
 
 private fun formatEventPreview(event: CalendarEvent): String {
