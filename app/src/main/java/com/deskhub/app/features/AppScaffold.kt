@@ -27,6 +27,9 @@ import androidx.compose.ui.unit.dp
 import com.deskhub.app.core.design.DeskHubTheme
 import com.deskhub.app.core.navigation.DeskHubDestination
 import com.deskhub.app.di.ServiceLocator
+import com.deskhub.app.features.agenda.AgendaScreen
+import com.deskhub.app.features.home.HomeScreen
+import com.deskhub.app.features.notes.NotesScreen
 import kotlinx.coroutines.launch
 
 /**
@@ -52,11 +55,13 @@ fun AppScaffold(serviceLocator: ServiceLocator, modifier: Modifier = Modifier) {
                 .weight(1f),
             userScrollEnabled = true,
         ) { page ->
-            // Placeholders for every destination until the feature commits
-            // land. `serviceLocator` is unused here but is already plumbed
-            // through so each feature only needs to swap its own branch.
-            @Suppress("UNUSED_VARIABLE") val sl = serviceLocator
-            ComingSoon(destinations[page])
+            when (destinations[page]) {
+                DeskHubDestination.Home -> HomeScreen(serviceLocator)
+                DeskHubDestination.Agenda -> AgendaScreen(serviceLocator)
+                DeskHubDestination.Notes -> NotesScreen(serviceLocator)
+                // Settings still a placeholder; replaced in the next commit.
+                DeskHubDestination.Settings -> ComingSoon(DeskHubDestination.Settings)
+            }
         }
         PageIndicator(
             count = destinations.size,
