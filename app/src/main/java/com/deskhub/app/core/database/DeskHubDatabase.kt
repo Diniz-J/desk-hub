@@ -10,16 +10,26 @@ import com.deskhub.app.data.local.dao.TaskDao
 import com.deskhub.app.data.local.entity.EventEntity
 import com.deskhub.app.data.local.entity.NoteEntity
 import com.deskhub.app.data.local.entity.TaskEntity
+import com.deskhub.app.data.weather.local.SelectedLocationEntity
+import com.deskhub.app.data.weather.local.WeatherCacheEntity
+import com.deskhub.app.data.weather.local.WeatherDao
 
 @Database(
-    entities = [NoteEntity::class, TaskEntity::class, EventEntity::class],
-    version = 1,
+    entities = [
+        NoteEntity::class,
+        TaskEntity::class,
+        EventEntity::class,
+        SelectedLocationEntity::class,
+        WeatherCacheEntity::class,
+    ],
+    version = 2,
     exportSchema = false,
 )
 abstract class DeskHubDatabase : RoomDatabase() {
     abstract fun noteDao(): NoteDao
     abstract fun taskDao(): TaskDao
     abstract fun eventDao(): EventDao
+    abstract fun weatherDao(): WeatherDao
 
     companion object {
         private const val DB_NAME = "desk_hub.db"

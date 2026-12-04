@@ -50,5 +50,6 @@ class ServiceLocator(context: Context) {
         .build()
         .create(GeocodingApi::class.java)
 
-    val weatherRepository: WeatherRepository = WeatherRepositoryImpl(weatherApi, geocodingApi)
+    val weatherRepository: WeatherRepository =
+        WeatherRepositoryImpl(weatherApi, geocodingApi, database.weatherDao(), json)
 }
