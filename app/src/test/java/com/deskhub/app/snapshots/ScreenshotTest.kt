@@ -20,6 +20,8 @@ import com.deskhub.app.features.home.HomeUiState
 import com.deskhub.app.features.notes.NotesContent
 import com.deskhub.app.features.notes.NotesUiState
 import com.deskhub.app.features.settings.SettingsContent
+import com.deskhub.app.features.settings.WeatherLocationUiState
+import com.deskhub.app.domain.weather.WeatherLocation
 import org.junit.Rule
 import org.junit.Test
 import java.time.Instant
@@ -106,18 +108,34 @@ class ScreenshotTest {
     @Test fun settingsDay() = snap(dark = false) {
         SettingsContent(
             prefs = UserPreferences(themeMode = ThemeMode.AUTO),
+            weatherLocation = sampleWeatherLocation(),
             onSelectTheme = {},
             onToggleKeepScreenOn = {},
+            onLocationQueryChange = {},
+            onSelectLocation = {},
         )
     }
 
     @Test fun settingsNight() = snap(dark = true) {
         SettingsContent(
             prefs = UserPreferences(themeMode = ThemeMode.DARK),
+            weatherLocation = sampleWeatherLocation(),
             onSelectTheme = {},
             onToggleKeepScreenOn = {},
+            onLocationQueryChange = {},
+            onSelectLocation = {},
         )
     }
+
+    private fun sampleWeatherLocation() = WeatherLocationUiState(
+        selected = WeatherLocation(
+            name = "Sao Paulo",
+            admin1 = "Sao Paulo",
+            country = "Brazil",
+            latitude = -23.5475,
+            longitude = -46.6361,
+        ),
+    )
 
     // --- scaffolding --------------------------------------------------------
 
