@@ -1,0 +1,13 @@
+package com.deskhub.app.core.navigation
+
+enum class DeskHubDestination(val label: String) {
+    Home("Home"),
+    Agenda("Agenda"),
+    Notes("Notes"),
+    Settings("Settings"),
+    ;
+
+    companion object {
+        val order: List<DeskHubDestination> = values().toList()
+    }
+}
