@@ -5,13 +5,17 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.Cloud
+import androidx.compose.material.icons.outlined.CloudOff
 import androidx.compose.material.icons.outlined.Event
 import androidx.compose.material.icons.outlined.MusicNote
+import androidx.compose.material.icons.outlined.Place
 import androidx.compose.material.icons.outlined.TaskAlt
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
@@ -27,24 +31,36 @@ import androidx.lifecycle.viewmodel.compose.viewModel
 import com.deskhub.app.core.design.DeskHubTheme
 import com.deskhub.app.di.ServiceLocator
 import com.deskhub.app.domain.model.CalendarEvent
+import com.deskhub.app.domain.weather.WeatherCondition
 import java.time.ZoneId
 import java.time.format.DateTimeFormatter
 import java.util.Locale
+import kotlin.math.roundToInt
 
 @Composable
-fun HomeScreen(serviceLocator: ServiceLocator, modifier: Modifier = Modifier) {
+fun HomeScreen(
+    serviceLocator: ServiceLocator,
+    modifier: Modifier = Modifier,
+    active: Boolean = true,
+) {
     val vm: HomeViewModel = viewModel(
         factory = HomeViewModel.Factory(
             eventRepository = serviceLocator.eventRepository,
             taskRepository = serviceLocator.taskRepository,
+            weatherRepository = serviceLocator.weatherRepository,
         ),
     )
     val state by vm.uiState.collectAsStateWithLifecycle()
-    HomeContent(state = state, modifier = modifier)
+    // A animacao do clima so corre quando a Home e a pagina ativa.
+    HomeContent(state = state, modifier = modifier, weatherAnimating = active)
 }
 
 @Composable
-fun HomeContent(state: HomeUiState, modifier: Modifier = Modifier) {
+fun HomeContent(
+    state: HomeUiState,
+    modifier: Modifier = Modifier,
+    weatherAnimating: Boolean = true,
+) {
     val colors = DeskHubTheme.colors
     val typography = DeskHubTheme.typography
     val spacing = DeskHubTheme.spacing
@@ -63,35 +79,40 @@ fun HomeContent(state: HomeUiState, modifier: Modifier = Modifier) {
     ) {
         Spacer(Modifier.weight(1f))
 
-        Row(verticalAlignment = Alignment.Bottom) {
-            Text(
-                text = timeText,
-                style = typography.clock,
-                color = colors.textPrimary,
-            )
-            Spacer(Modifier.width(spacing.sm))
-            Text(
-                text = secondsText,
-                style = typography.date.copy(fontSize = 32.sp),
-                color = colors.textMuted,
-                modifier = Modifier.padding(bottom = 38.dp),
-            )
-        }
+        // Relogio/data a esquerda; bloco de clima equilibrando a direita.
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.Bottom,
+        ) {
+            Column {
+                Row(verticalAlignment = Alignment.Bottom) {
+                    Text(text = timeText, style = typography.clock, color = colors.textPrimary)
+                    Spacer(Modifier.width(spacing.sm))
+                    Text(
+                        text = secondsText,
+                        style = typography.date.copy(fontSize = 32.sp),
+                        color = colors.textMuted,
+                        modifier = Modifier.padding(bottom = 38.dp),
+                    )
+                }
+                Spacer(Modifier.height(spacing.sm))
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Text(
+                        text = weekday,
+                        style = typography.headline.copy(fontSize = 40.sp),
+                        color = colors.accent,
+                    )
+                    Spacer(Modifier.width(spacing.md))
+                    Text(
+                        text = dateText,
+                        style = typography.date.copy(fontSize = 32.sp),
+                        color = colors.textSecondary,
+                    )
+                }
+            }
 
-        Spacer(Modifier.height(spacing.sm))
-
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            Text(
-                text = weekday,
-                style = typography.headline.copy(fontSize = 40.sp),
-                color = colors.accent,
-            )
-            Spacer(Modifier.width(spacing.md))
-            Text(
-                text = dateText,
-                style = typography.date.copy(fontSize = 32.sp),
-                color = colors.textSecondary,
-            )
+            WeatherHighlight(state = state.weather, animating = weatherAnimating)
         }
 
         Spacer(Modifier.weight(1f))
@@ -103,6 +124,72 @@ fun HomeContent(state: HomeUiState, modifier: Modifier = Modifier) {
 }
 
 @Composable
+private fun WeatherHighlight(
+    state: WeatherTileState,
+    animating: Boolean,
+    modifier: Modifier = Modifier,
+) {
+    val colors = DeskHubTheme.colors
+    val typography = DeskHubTheme.typography
+    val spacing = DeskHubTheme.spacing
+
+    when (state) {
+        is WeatherTileState.Available -> {
+            val current = state.weather.current
+            Column(horizontalAlignment = Alignment.End, modifier = modifier) {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    AnimatedWeatherIcon(
+                        resId = weatherLottieRes(current.condition, current.isDay),
+                        size = 120.dp,
+                        playing = animating,
+                    )
+                    Spacer(Modifier.width(spacing.sm))
+                    Text(
+                        text = "${current.temperature.roundToInt()}°",
+                        style = typography.clock.copy(fontSize = 72.sp),
+                        color = colors.textPrimary,
+                    )
+                }
+                Text(
+                    text = state.weather.location.name,
+                    style = typography.date.copy(fontSize = 24.sp),
+                    color = colors.textSecondary,
+                )
+                Text(
+                    text = "${current.condition.label()} · feels ${current.apparentTemperature.roundToInt()}°",
+                    style = typography.body.copy(fontSize = 18.sp),
+                    color = colors.textMuted,
+                )
+            }
+        }
+        WeatherTileState.NoLocation -> WeatherHint(Icons.Outlined.Place, "Set a city", modifier)
+        WeatherTileState.Unavailable -> WeatherHint(Icons.Outlined.CloudOff, "Weather unavailable", modifier)
+        WeatherTileState.Loading -> WeatherHint(Icons.Outlined.Cloud, "Loading weather", modifier)
+    }
+}
+
+@Composable
+private fun WeatherHint(icon: ImageVector, text: String, modifier: Modifier = Modifier) {
+    val colors = DeskHubTheme.colors
+    val typography = DeskHubTheme.typography
+    val spacing = DeskHubTheme.spacing
+    Column(horizontalAlignment = Alignment.End, modifier = modifier) {
+        Icon(
+            imageVector = icon,
+            contentDescription = null,
+            tint = colors.textMuted,
+            modifier = Modifier.size(64.dp),
+        )
+        Spacer(Modifier.height(spacing.xs))
+        Text(
+            text = text,
+            style = typography.body.copy(fontSize = 18.sp),
+            color = colors.textMuted,
+        )
+    }
+}
+
+@Composable
 private fun AmbientRow(state: HomeUiState) {
     val spacing = DeskHubTheme.spacing
     Row(
@@ -110,12 +197,6 @@ private fun AmbientRow(state: HomeUiState) {
         verticalAlignment = Alignment.Top,
         modifier = Modifier.padding(top = spacing.md),
     ) {
-        AmbientTile(
-            icon = Icons.Outlined.Cloud,
-            title = "Weather",
-            body = "Not yet connected",
-            muted = true,
-        )
         AmbientTile(
             icon = Icons.Outlined.MusicNote,
             title = "Music",
@@ -174,6 +255,25 @@ private fun AmbientTile(
             color = if (muted) colors.textSecondary else colors.textPrimary,
         )
     }
+}
+
+// Rotulo curto (em ingles, como o restante da Home) para a condicao de clima.
+private fun WeatherCondition.label(): String = when (this) {
+    WeatherCondition.CLEAR -> "Clear"
+    WeatherCondition.MAINLY_CLEAR -> "Mostly clear"
+    WeatherCondition.PARTLY_CLOUDY -> "Partly cloudy"
+    WeatherCondition.OVERCAST -> "Overcast"
+    WeatherCondition.FOG -> "Fog"
+    WeatherCondition.DRIZZLE -> "Drizzle"
+    WeatherCondition.FREEZING_DRIZZLE -> "Freezing drizzle"
+    WeatherCondition.RAIN -> "Rain"
+    WeatherCondition.FREEZING_RAIN -> "Freezing rain"
+    WeatherCondition.SNOW -> "Snow"
+    WeatherCondition.RAIN_SHOWERS -> "Rain showers"
+    WeatherCondition.SNOW_SHOWERS -> "Snow showers"
+    WeatherCondition.THUNDERSTORM -> "Thunderstorm"
+    WeatherCondition.THUNDERSTORM_HAIL -> "Thunderstorm, hail"
+    WeatherCondition.UNKNOWN -> "—"
 }
 
 private fun formatEventPreview(event: CalendarEvent): String {
