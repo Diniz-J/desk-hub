@@ -1,0 +1,182 @@
+package com.deskhub.app.features.home
+
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.width
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.outlined.Cloud
+import androidx.compose.material.icons.outlined.Event
+import androidx.compose.material.icons.outlined.MusicNote
+import androidx.compose.material.icons.outlined.TaskAlt
+import androidx.compose.material3.Icon
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.unit.dp
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import androidx.lifecycle.viewmodel.compose.viewModel
+import com.deskhub.app.core.design.DeskHubTheme
+import com.deskhub.app.di.ServiceLocator
+import com.deskhub.app.domain.model.CalendarEvent
+import java.time.ZoneId
+import java.time.format.DateTimeFormatter
+import java.util.Locale
+
+@Composable
+fun HomeScreen(serviceLocator: ServiceLocator, modifier: Modifier = Modifier) {
+    val vm: HomeViewModel = viewModel(
+        factory = HomeViewModel.Factory(
+            eventRepository = serviceLocator.eventRepository,
+            taskRepository = serviceLocator.taskRepository,
+        ),
+    )
+    val state by vm.uiState.collectAsStateWithLifecycle()
+    HomeContent(state = state, modifier = modifier)
+}
+
+@Composable
+fun HomeContent(state: HomeUiState, modifier: Modifier = Modifier) {
+    val colors = DeskHubTheme.colors
+    val typography = DeskHubTheme.typography
+    val spacing = DeskHubTheme.spacing
+
+    val timeText = state.now.format(DateTimeFormatter.ofPattern("HH:mm"))
+    val secondsText = state.now.format(DateTimeFormatter.ofPattern("ss"))
+    val weekday = state.now.format(DateTimeFormatter.ofPattern("EEEE", Locale.getDefault()))
+        .replaceFirstChar { it.titlecase(Locale.getDefault()) }
+    val dateText = state.now.format(DateTimeFormatter.ofPattern("d MMMM yyyy", Locale.getDefault()))
+
+    Column(
+        modifier = modifier
+            .fillMaxSize()
+            .padding(horizontal = spacing.screenHorizontal, vertical = spacing.screenVertical),
+        horizontalAlignment = Alignment.Start,
+    ) {
+        Spacer(Modifier.weight(1f))
+
+        Row(verticalAlignment = Alignment.Bottom) {
+            Text(
+                text = timeText,
+                style = typography.clock,
+                color = colors.textPrimary,
+            )
+            Spacer(Modifier.width(spacing.sm))
+            Text(
+                text = secondsText,
+                style = typography.date,
+                color = colors.textMuted,
+                modifier = Modifier.padding(bottom = 26.dp),
+            )
+        }
+
+        Spacer(Modifier.height(spacing.sm))
+
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Text(
+                text = weekday,
+                style = typography.headline,
+                color = colors.accent,
+            )
+            Spacer(Modifier.width(spacing.md))
+            Text(
+                text = dateText,
+                style = typography.date,
+                color = colors.textSecondary,
+            )
+        }
+
+        Spacer(Modifier.weight(1f))
+
+        AmbientRow(state = state)
+
+        Spacer(Modifier.height(spacing.lg))
+    }
+}
+
+@Composable
+private fun AmbientRow(state: HomeUiState) {
+    val spacing = DeskHubTheme.spacing
+    Row(
+        horizontalArrangement = Arrangement.spacedBy(spacing.xl),
+        verticalAlignment = Alignment.Top,
+        modifier = Modifier.padding(top = spacing.md),
+    ) {
+        AmbientTile(
+            icon = Icons.Outlined.Cloud,
+            title = "Weather",
+            body = "Not yet connected",
+            muted = true,
+        )
+        AmbientTile(
+            icon = Icons.Outlined.MusicNote,
+            title = "Music",
+            body = "Nothing playing",
+            muted = true,
+        )
+        AmbientTile(
+            icon = Icons.Outlined.Event,
+            title = "Next up",
+            body = state.nextEvent?.let(::formatEventPreview) ?: "No upcoming events",
+            muted = state.nextEvent == null,
+        )
+        AmbientTile(
+            icon = Icons.Outlined.TaskAlt,
+            title = "Pending",
+            body = when (state.pendingTaskCount) {
+                0 -> "Nothing pending"
+                1 -> "1 task"
+                else -> "${state.pendingTaskCount} tasks"
+            },
+            muted = state.pendingTaskCount == 0,
+        )
+    }
+}
+
+@Composable
+private fun AmbientTile(
+    icon: ImageVector,
+    title: String,
+    body: String,
+    muted: Boolean,
+) {
+    val colors = DeskHubTheme.colors
+    val typography = DeskHubTheme.typography
+    val spacing = DeskHubTheme.spacing
+
+    Column(modifier = Modifier.padding(end = spacing.lg)) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Icon(
+                imageVector = icon,
+                contentDescription = null,
+                tint = if (muted) colors.textMuted else colors.accent,
+                modifier = Modifier.height(16.dp),
+            )
+            Spacer(Modifier.width(spacing.xs))
+            Text(
+                text = title.uppercase(Locale.getDefault()),
+                style = typography.label,
+                color = colors.textMuted,
+            )
+        }
+        Spacer(Modifier.height(spacing.xs))
+        Text(
+            text = body,
+            style = typography.body,
+            color = if (muted) colors.textSecondary else colors.textPrimary,
+        )
+    }
+}
+
+private fun formatEventPreview(event: CalendarEvent): String {
+    val formatter = DateTimeFormatter.ofPattern("EEE HH:mm", Locale.getDefault())
+    val start = event.startAt.atZone(ZoneId.systemDefault()).format(formatter)
+    return "${event.title} · $start"
+}

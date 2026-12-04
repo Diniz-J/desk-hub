@@ -1,0 +1,228 @@
+package com.deskhub.app.snapshots
+
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.runtime.Composable
+import androidx.compose.ui.Modifier
+import app.cash.paparazzi.DeviceConfig
+import app.cash.paparazzi.Paparazzi
+import com.deskhub.app.core.datastore.ThemeMode
+import com.deskhub.app.core.datastore.UserPreferences
+import com.deskhub.app.core.design.DeskHubTheme
+import com.deskhub.app.domain.model.CalendarEvent
+import com.deskhub.app.domain.model.Note
+import com.deskhub.app.domain.model.Task
+import com.deskhub.app.features.agenda.AgendaContent
+import com.deskhub.app.features.agenda.AgendaUiState
+import com.deskhub.app.features.home.HomeContent
+import com.deskhub.app.features.home.HomeUiState
+import com.deskhub.app.features.notes.NotesContent
+import com.deskhub.app.features.notes.NotesUiState
+import com.deskhub.app.features.settings.SettingsContent
+import org.junit.Rule
+import org.junit.Test
+import java.time.Instant
+import java.time.ZoneId
+import java.time.ZonedDateTime
+
+/**
+ * Render each of the four screens in both day and night themes to PNG,
+ * on a 10.2-inch tablet in landscape. No ViewModels, no Room, no clock —
+ * the Content composables take the UI state they would have received at
+ * a moment in time.
+ */
+class ScreenshotTest {
+
+    @get:Rule
+    val paparazzi: Paparazzi = Paparazzi(
+        deviceConfig = DeviceConfig.PIXEL_C,
+        theme = "android:Theme.Material.Light.NoActionBar",
+        showSystemUi = false,
+    )
+
+    // --- Home ---------------------------------------------------------------
+
+    @Test fun homeDay() = snap(dark = false) {
+        HomeContent(state = sampleHomeState())
+    }
+
+    @Test fun homeNight() = snap(dark = true) {
+        HomeContent(state = sampleHomeState())
+    }
+
+    // --- Agenda -------------------------------------------------------------
+
+    @Test fun agendaDay() = snap(dark = false) {
+        AgendaContent(
+            state = sampleAgendaState(),
+            onUpdateComposing = {},
+            onSaveComposing = {},
+            onCancelComposing = {},
+            onStartNewEvent = {},
+            onStartNewTask = {},
+            onToggleTask = {},
+            onDeleteTask = {},
+            onDeleteEvent = {},
+        )
+    }
+
+    @Test fun agendaNight() = snap(dark = true) {
+        AgendaContent(
+            state = sampleAgendaState(),
+            onUpdateComposing = {},
+            onSaveComposing = {},
+            onCancelComposing = {},
+            onStartNewEvent = {},
+            onStartNewTask = {},
+            onToggleTask = {},
+            onDeleteTask = {},
+            onDeleteEvent = {},
+        )
+    }
+
+    // --- Notes --------------------------------------------------------------
+
+    @Test fun notesDay() = snap(dark = false) {
+        NotesContent(
+            state = sampleNotesState(),
+            onStartNew = {}, onStartEdit = {},
+            onTitleChange = {}, onContentChange = {},
+            onSave = {}, onCancel = {}, onDelete = {},
+        )
+    }
+
+    @Test fun notesNight() = snap(dark = true) {
+        NotesContent(
+            state = sampleNotesState(),
+            onStartNew = {}, onStartEdit = {},
+            onTitleChange = {}, onContentChange = {},
+            onSave = {}, onCancel = {}, onDelete = {},
+        )
+    }
+
+    // --- Settings -----------------------------------------------------------
+
+    @Test fun settingsDay() = snap(dark = false) {
+        SettingsContent(
+            prefs = UserPreferences(themeMode = ThemeMode.AUTO),
+            onSelectTheme = {},
+            onToggleKeepScreenOn = {},
+        )
+    }
+
+    @Test fun settingsNight() = snap(dark = true) {
+        SettingsContent(
+            prefs = UserPreferences(themeMode = ThemeMode.DARK),
+            onSelectTheme = {},
+            onToggleKeepScreenOn = {},
+        )
+    }
+
+    // --- scaffolding --------------------------------------------------------
+
+    private fun snap(dark: Boolean, content: @Composable () -> Unit) {
+        paparazzi.snapshot {
+            DeskHubTheme(useDarkTheme = dark) {
+                Box(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .background(DeskHubTheme.colors.background),
+                ) {
+                    content()
+                }
+            }
+        }
+    }
+
+    private fun sampleHomeState(): HomeUiState {
+        val now = ZonedDateTime.of(
+            2026, 12, 4, 14, 32, 18, 0, ZoneId.of("UTC"),
+        )
+        val eventStart = now.plusHours(1).plusMinutes(28).toInstant()
+        return HomeUiState(
+            now = now,
+            nextEvent = CalendarEvent(
+                id = 1,
+                title = "Weekly review",
+                startAt = eventStart,
+                endAt = eventStart.plusSeconds(3600),
+            ),
+            pendingTaskCount = 3,
+        )
+    }
+
+    private fun sampleAgendaState(): AgendaUiState {
+        val now = Instant.parse("2026-12-04T14:00:00Z")
+        return AgendaUiState(
+            events = listOf(
+                CalendarEvent(
+                    id = 1,
+                    title = "Weekly review",
+                    startAt = now.plusSeconds(2 * 3600),
+                    endAt = now.plusSeconds(3 * 3600),
+                    location = "Desk",
+                ),
+                CalendarEvent(
+                    id = 2,
+                    title = "Dentist",
+                    startAt = now.plusSeconds(26 * 3600),
+                    endAt = now.plusSeconds(27 * 3600),
+                ),
+            ),
+            tasks = listOf(
+                Task(
+                    id = 1,
+                    title = "Finish Desk Hub readme",
+                    description = "Wrap up next-steps section",
+                    createdAt = now,
+                    updatedAt = now,
+                ),
+                Task(
+                    id = 2,
+                    title = "Call plumber",
+                    createdAt = now,
+                    updatedAt = now,
+                ),
+                Task(
+                    id = 3,
+                    title = "Water the plants",
+                    isCompleted = true,
+                    createdAt = now,
+                    updatedAt = now,
+                ),
+            ),
+        )
+    }
+
+    private fun sampleNotesState(): NotesUiState {
+        val now = Instant.parse("2026-12-04T10:15:00Z")
+        return NotesUiState(
+            notes = listOf(
+                Note(
+                    id = 1,
+                    title = "Ideas for the dashboard",
+                    content = "Weather tile should reuse the ambient card pattern. " +
+                        "The spacing between tiles already feels right.",
+                    createdAt = now,
+                    updatedAt = now,
+                ),
+                Note(
+                    id = 2,
+                    title = null,
+                    content = "Pick up coffee beans on the way home.",
+                    createdAt = now.minusSeconds(3600),
+                    updatedAt = now.minusSeconds(3600),
+                ),
+                Note(
+                    id = 3,
+                    title = "Reading list",
+                    content = "Finish the Compose internals article, start on the new " +
+                        "Material 3 patterns.",
+                    createdAt = now.minusSeconds(86400),
+                    updatedAt = now.minusSeconds(86400),
+                ),
+            ),
+        )
+    }
+}

@@ -1,76 +1,104 @@
 package com.deskhub.app
 
 import android.os.Bundle
+import android.view.WindowManager
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.compose.foundation.background
-import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.systemBarsPadding
-import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.State
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.ui.Alignment
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
+import com.deskhub.app.core.datastore.ThemeMode
+import com.deskhub.app.core.datastore.UserPreferences
 import com.deskhub.app.core.design.DeskHubTheme
-import com.deskhub.app.core.util.DeskHubClock
 import com.deskhub.app.core.util.ThemeSchedule
-import kotlinx.coroutines.flow.collect
+import com.deskhub.app.features.AppScaffold
+import kotlinx.coroutines.delay
+import java.time.LocalTime
 
 class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
         setContent {
-            val useDark by rememberScheduledDarkTheme()
-            DeskHubTheme(useDarkTheme = useDark) {
-                Placeholder()
+            val app = application as DeskHubApplication
+            val serviceLocator = app.serviceLocator
+            val prefsState = serviceLocator.preferencesRepository.preferences
+                .collectAsState(initial = UserPreferences())
+            val prefs = prefsState.value
+
+            KeepScreenOn(enabled = prefs.keepScreenOn)
+
+            val useDarkTheme = rememberResolvedDarkTheme(prefs)
+            DeskHubTheme(useDarkTheme = useDarkTheme) {
+                AppScaffold(
+                    serviceLocator = serviceLocator,
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .background(DeskHubTheme.colors.background)
+                        .systemBarsPadding(),
+                )
             }
         }
     }
 }
 
 /**
- * Drives a day/night flag off the wall clock. Recomposes once a second so
- * crossing 06:00 or 18:00 flips the theme without the user interacting with
- * the device; [DeskHubTheme] handles the colour crossfade.
+ * Resolves whether the app should render its dark (night) theme right now.
+ * Recomputes once a minute so the scheduled transition happens on its own
+ * without the user doing anything. A one-minute tick is plenty for a 24h
+ * schedule and avoids the per-second recomposition the Home clock wants.
  */
 @Composable
-private fun rememberScheduledDarkTheme(): State<Boolean> {
-    val state = remember { mutableStateOf(ThemeSchedule.isNight()) }
-    LaunchedEffect(Unit) {
-        DeskHubClock.tick().collect { now ->
-            state.value = ThemeSchedule.isNight(now.toLocalTime())
+private fun rememberResolvedDarkTheme(prefs: UserPreferences): Boolean {
+    var dark by remember { mutableStateOf(resolveDark(prefs)) }
+    LaunchedEffect(prefs.themeMode, prefs.dayStartHour, prefs.nightStartHour) {
+        while (true) {
+            dark = resolveDark(prefs)
+            delay(60_000L)
         }
     }
-    return state
+    return dark
+}
+
+private fun resolveDark(prefs: UserPreferences): Boolean = when (prefs.themeMode) {
+    ThemeMode.LIGHT -> false
+    ThemeMode.DARK -> true
+    ThemeMode.AUTO -> ThemeSchedule.isNight(
+        now = LocalTime.now(),
+        nightStartHour = prefs.nightStartHour,
+        dayStartHour = prefs.dayStartHour,
+    )
 }
 
 /**
- * Minimal "the project boots" composable. A real home dashboard replaces this
- * in a later slice; today it just proves the design system renders and that
- * the day/night switch is wired through.
+ * Honours the [UserPreferences.keepScreenOn] flag. When the dashboard is
+ * sitting on a desk it stays lit; turning the setting off restores normal
+ * screen-timeout behaviour. The flag is cleared on dispose so the activity
+ * can't leak it.
  */
 @Composable
-private fun Placeholder() {
-    val colors = DeskHubTheme.colors
-    val typography = DeskHubTheme.typography
-    Box(
-        modifier = Modifier
-            .fillMaxSize()
-            .background(colors.background)
-            .systemBarsPadding(),
-        contentAlignment = Alignment.Center,
-    ) {
-        Text(
-            text = "Desk Hub",
-            style = typography.headline,
-            color = colors.textPrimary,
-        )
+private fun KeepScreenOn(enabled: Boolean) {
+    val context = LocalContext.current
+    DisposableEffect(enabled) {
+        val activity = context as? ComponentActivity
+        if (enabled) {
+            activity?.window?.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+        } else {
+            activity?.window?.clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+        }
+        onDispose {
+            activity?.window?.clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+        }
     }
 }

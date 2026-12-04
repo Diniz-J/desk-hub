@@ -1,0 +1,59 @@
+package com.deskhub.app.core.datastore
+
+import android.content.Context
+import androidx.datastore.core.DataStore
+import androidx.datastore.preferences.core.Preferences
+import androidx.datastore.preferences.core.booleanPreferencesKey
+import androidx.datastore.preferences.core.edit
+import androidx.datastore.preferences.core.intPreferencesKey
+import androidx.datastore.preferences.core.stringPreferencesKey
+import androidx.datastore.preferences.preferencesDataStore
+import com.deskhub.app.core.util.ThemeSchedule
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.map
+
+enum class ThemeMode { AUTO, LIGHT, DARK }
+
+data class UserPreferences(
+    val themeMode: ThemeMode = ThemeMode.AUTO,
+    val dayStartHour: Int = ThemeSchedule.DEFAULT_DAY_START_HOUR,
+    val nightStartHour: Int = ThemeSchedule.DEFAULT_NIGHT_START_HOUR,
+    val keepScreenOn: Boolean = true,
+)
+
+private val Context.dataStore: DataStore<Preferences> by preferencesDataStore(name = "desk_hub_prefs")
+
+class PreferencesRepository(private val context: Context) {
+
+    val preferences: Flow<UserPreferences> = context.dataStore.data.map { prefs ->
+        UserPreferences(
+            themeMode = prefs[Keys.THEME]?.let { runCatching { ThemeMode.valueOf(it) }.getOrNull() } ?: ThemeMode.AUTO,
+            dayStartHour = prefs[Keys.DAY_START_HOUR] ?: ThemeSchedule.DEFAULT_DAY_START_HOUR,
+            nightStartHour = prefs[Keys.NIGHT_START_HOUR] ?: ThemeSchedule.DEFAULT_NIGHT_START_HOUR,
+            keepScreenOn = prefs[Keys.KEEP_SCREEN_ON] ?: true,
+        )
+    }
+
+    suspend fun setThemeMode(mode: ThemeMode) {
+        context.dataStore.edit { it[Keys.THEME] = mode.name }
+    }
+
+    suspend fun setKeepScreenOn(enabled: Boolean) {
+        context.dataStore.edit { it[Keys.KEEP_SCREEN_ON] = enabled }
+    }
+
+    suspend fun setDayStartHour(hour: Int) {
+        context.dataStore.edit { it[Keys.DAY_START_HOUR] = hour.coerceIn(0, 23) }
+    }
+
+    suspend fun setNightStartHour(hour: Int) {
+        context.dataStore.edit { it[Keys.NIGHT_START_HOUR] = hour.coerceIn(0, 23) }
+    }
+
+    private object Keys {
+        val THEME = stringPreferencesKey("theme_mode")
+        val DAY_START_HOUR = intPreferencesKey("day_start_hour")
+        val NIGHT_START_HOUR = intPreferencesKey("night_start_hour")
+        val KEEP_SCREEN_ON = booleanPreferencesKey("keep_screen_on")
+    }
+}
