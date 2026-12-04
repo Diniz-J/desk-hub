@@ -1,4 +1,4 @@
-package com.deskhub.app.features.home
+package com.deskhub.app.features.weather
 
 import androidx.annotation.RawRes
 import androidx.compose.foundation.layout.size
@@ -39,30 +39,48 @@ fun weatherLottieRes(condition: WeatherCondition, isDay: Boolean): Int = when (c
     WeatherCondition.UNKNOWN -> R.raw.cloudy
 }
 
+/** Rotulo curto (em ingles, como o restante da UI) para a condicao. */
+fun WeatherCondition.displayLabel(): String = when (this) {
+    WeatherCondition.CLEAR -> "Clear"
+    WeatherCondition.MAINLY_CLEAR -> "Mostly clear"
+    WeatherCondition.PARTLY_CLOUDY -> "Partly cloudy"
+    WeatherCondition.OVERCAST -> "Overcast"
+    WeatherCondition.FOG -> "Fog"
+    WeatherCondition.DRIZZLE -> "Drizzle"
+    WeatherCondition.FREEZING_DRIZZLE -> "Freezing drizzle"
+    WeatherCondition.RAIN -> "Rain"
+    WeatherCondition.FREEZING_RAIN -> "Freezing rain"
+    WeatherCondition.SNOW -> "Snow"
+    WeatherCondition.RAIN_SHOWERS -> "Rain showers"
+    WeatherCondition.SNOW_SHOWERS -> "Snow showers"
+    WeatherCondition.THUNDERSTORM -> "Thunderstorm"
+    WeatherCondition.THUNDERSTORM_HAIL -> "Thunderstorm, hail"
+    WeatherCondition.UNKNOWN -> "—"
+}
+
 /**
- * Icone de clima animado (Lottie). A animacao so corre quando [playing] e true
- * (tela ativa), poupando bateria quando o dashboard esta em outra pagina. Com
- * restartOnPlay = false, voltar a tocar nao reinicia do zero; so a troca de
- * recurso (mudanca de condicao) recomeca a animacao, de modo que o refresh
- * periodico dos dados nao faz o icone "pular".
+ * Icone de clima a partir de um Lottie Meteocons. Com [animate] true a
+ * animacao corre em loop (pagina de clima dedicada); com false fica no
+ * primeiro frame, um icone estatico e leve (Home, que preza por um visual
+ * mais clean e por nao multiplicar animacoes no dashboard).
  */
 @Composable
-fun AnimatedWeatherIcon(
+fun WeatherIcon(
     @RawRes resId: Int,
     size: Dp,
-    playing: Boolean,
+    animate: Boolean,
     modifier: Modifier = Modifier,
 ) {
     val composition by rememberLottieComposition(LottieCompositionSpec.RawRes(resId))
     val progress by animateLottieCompositionAsState(
         composition = composition,
-        iterations = LottieConstants.IterateForever,
-        isPlaying = playing,
+        iterations = if (animate) LottieConstants.IterateForever else 1,
+        isPlaying = animate,
         restartOnPlay = false,
     )
     LottieAnimation(
         composition = composition,
-        progress = { progress },
+        progress = { if (animate) progress else 0f },
         modifier = modifier.size(size),
     )
 }

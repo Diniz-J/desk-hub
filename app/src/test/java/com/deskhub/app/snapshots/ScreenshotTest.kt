@@ -21,10 +21,19 @@ import com.deskhub.app.features.notes.NotesContent
 import com.deskhub.app.features.notes.NotesUiState
 import com.deskhub.app.features.settings.SettingsContent
 import com.deskhub.app.features.settings.WeatherLocationUiState
+import com.deskhub.app.features.weather.WeatherContent
+import com.deskhub.app.features.weather.WeatherScreenState
+import com.deskhub.app.domain.weather.CurrentWeather
+import com.deskhub.app.domain.weather.DailyForecast
+import com.deskhub.app.domain.weather.HourlyForecast
+import com.deskhub.app.domain.weather.Weather
+import com.deskhub.app.domain.weather.WeatherCondition
 import com.deskhub.app.domain.weather.WeatherLocation
 import org.junit.Rule
 import org.junit.Test
 import java.time.Instant
+import java.time.LocalDate
+import java.time.LocalDateTime
 import java.time.ZoneId
 import java.time.ZonedDateTime
 
@@ -136,6 +145,58 @@ class ScreenshotTest {
             longitude = -46.6361,
         ),
     )
+
+    // --- Weather ------------------------------------------------------------
+
+    @Test fun weatherDay() = snap(dark = false) {
+        WeatherContent(state = sampleWeatherState(isDay = true), now = SAMPLE_NOW)
+    }
+
+    @Test fun weatherNight() = snap(dark = true) {
+        WeatherContent(state = sampleWeatherState(isDay = false), now = SAMPLE_NOW)
+    }
+
+    // "Agora" fixo (antes da primeira hora do sample) para um snapshot estavel.
+    private val SAMPLE_NOW = LocalDateTime.of(2026, 12, 4, 14, 30)
+
+    private fun sampleWeatherState(isDay: Boolean): WeatherScreenState.Available {
+        val base = LocalDateTime.of(2026, 12, 4, 15, 0)
+        val hours = List(12) { i ->
+            HourlyForecast(
+                time = base.plusHours(i.toLong()),
+                temperature = 24.0 - i * 0.5,
+                precipitationProbability = if (i % 3 == 0) 20 else 0,
+                condition = if (i < 4) WeatherCondition.PARTLY_CLOUDY else WeatherCondition.RAIN,
+            )
+        }
+        val days = List(7) { i ->
+            DailyForecast(
+                date = LocalDate.of(2026, 12, 4).plusDays(i.toLong()),
+                temperatureMax = 27.0 - i,
+                temperatureMin = 17.0 - i * 0.5,
+                precipitationProbabilityMax = 20 + i * 5,
+                uvIndexMax = 8.0,
+                condition = if (i % 2 == 0) WeatherCondition.PARTLY_CLOUDY else WeatherCondition.RAIN,
+            )
+        }
+        return WeatherScreenState.Available(
+            Weather(
+                location = WeatherLocation("Sao Paulo", "Sao Paulo", "Brazil", -23.5475, -46.6361),
+                current = CurrentWeather(
+                    temperature = 24.0,
+                    apparentTemperature = 22.0,
+                    humidity = 60,
+                    precipitation = 0.0,
+                    windSpeed = 12.0,
+                    isDay = isDay,
+                    condition = WeatherCondition.PARTLY_CLOUDY,
+                ),
+                hourly = hours,
+                daily = days,
+                observedAt = Instant.parse("2026-12-04T18:00:00Z"),
+            ),
+        )
+    }
 
     // --- scaffolding --------------------------------------------------------
 
