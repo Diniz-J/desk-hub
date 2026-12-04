@@ -1,7 +1,10 @@
 package com.deskhub.app.features
 
+import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -17,12 +20,18 @@ import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.unit.dp
 import com.deskhub.app.core.design.DeskHubTheme
 import com.deskhub.app.core.navigation.DeskHubDestination
@@ -31,6 +40,7 @@ import com.deskhub.app.features.agenda.AgendaScreen
 import com.deskhub.app.features.home.HomeScreen
 import com.deskhub.app.features.notes.NotesScreen
 import com.deskhub.app.features.settings.SettingsScreen
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 
 /**
@@ -48,13 +58,42 @@ fun AppScaffold(serviceLocator: ServiceLocator, modifier: Modifier = Modifier) {
     val pagerState = rememberPagerState(initialPage = 0, pageCount = { destinations.size })
     val scope = rememberCoroutineScope()
 
-    Column(modifier = modifier) {
+    // A navegacao comeca "dormindo": o indicador fica oculto e o swipe
+    // travado ate um toque acordar a tela. Isso evita trocar de pagina sem
+    // querer enquanto o dashboard fica parado na mesa. Cada toque reinicia a
+    // contagem e, apos IDLE_TIMEOUT_MS sem interacao, volta ao estado idle.
+    var awake by remember { mutableStateOf(false) }
+    var poke by remember { mutableIntStateOf(0) }
+
+    LaunchedEffect(poke) {
+        if (poke > 0) {
+            awake = true
+            delay(IDLE_TIMEOUT_MS)
+            awake = false
+        }
+    }
+
+    val indicatorAlpha by animateFloatAsState(
+        targetValue = if (awake) 1f else 0f,
+        label = "indicatorAlpha",
+    )
+
+    Column(
+        modifier = modifier.pointerInput(Unit) {
+            // Observa o primeiro toque de cada gesto sem consumi-lo, para
+            // acordar a tela deixando o toque seguir para o conteudo.
+            awaitEachGesture {
+                awaitFirstDown(requireUnconsumed = false)
+                poke++
+            }
+        },
+    ) {
         HorizontalPager(
             state = pagerState,
             modifier = Modifier
                 .fillMaxWidth()
                 .weight(1f),
-            userScrollEnabled = true,
+            userScrollEnabled = awake,
         ) { page ->
             when (destinations[page]) {
                 DeskHubDestination.Home -> HomeScreen(serviceLocator)
@@ -67,26 +106,32 @@ fun AppScaffold(serviceLocator: ServiceLocator, modifier: Modifier = Modifier) {
             count = destinations.size,
             current = pagerState.currentPage,
             labels = destinations.map { it.label },
+            interactive = awake,
             onLabelClick = { index ->
                 scope.launch { pagerState.animateScrollToPage(index) }
             },
+            modifier = Modifier.alpha(indicatorAlpha),
         )
     }
 }
+
+private const val IDLE_TIMEOUT_MS = 6_000L
 
 @Composable
 private fun PageIndicator(
     count: Int,
     current: Int,
     labels: List<String>,
+    interactive: Boolean,
     onLabelClick: (Int) -> Unit,
+    modifier: Modifier = Modifier,
 ) {
     val colors = DeskHubTheme.colors
     val spacing = DeskHubTheme.spacing
     val typography = DeskHubTheme.typography
 
     Column(
-        modifier = Modifier
+        modifier = modifier
             .fillMaxWidth()
             .padding(bottom = spacing.lg, top = spacing.sm),
         horizontalAlignment = Alignment.CenterHorizontally,
@@ -102,7 +147,7 @@ private fun PageIndicator(
                         .size(if (active) 10.dp else 6.dp)
                         .clip(CircleShape)
                         .background(if (active) colors.accent else colors.divider)
-                        .clickable { onLabelClick(i) },
+                        .clickable(enabled = interactive) { onLabelClick(i) },
                 )
             }
         }
