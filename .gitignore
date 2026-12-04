@@ -1,0 +1,30 @@
+# Gradle
+.gradle/
+build/
+captures/
+.kotlin/
+
+# IntelliJ / Android Studio
+*.iml
+.idea/
+.externalNativeBuild/
+.cxx/
+
+# SDK and secrets
+local.properties
+*.jks
+*.keystore
+
+# Build artifacts
+*.apk
+*.aab
+*.ap_
+*.dex
+*.class
+
+# OS
+.DS_Store
+Thumbs.db
+
+# Paparazzi failure diffs (only successful goldens under src/test/snapshots are tracked)
+app/build/paparazzi/
