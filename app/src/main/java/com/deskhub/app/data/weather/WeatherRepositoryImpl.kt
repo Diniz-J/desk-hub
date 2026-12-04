@@ -12,6 +12,7 @@ import com.deskhub.app.domain.weather.Weather
 import com.deskhub.app.domain.weather.WeatherLocation
 import com.deskhub.app.domain.weather.WeatherMapper
 import com.deskhub.app.domain.weather.WeatherRepository
+import kotlin.coroutines.cancellation.CancellationException
 import java.time.Instant
 import java.time.LocalDate
 import java.time.LocalDateTime
@@ -26,14 +27,26 @@ class WeatherRepositoryImpl(
     private val geocodingApi: GeocodingApi,
 ) : WeatherRepository {
 
-    override suspend fun getWeather(location: WeatherLocation): Result<Weather> = runCatching {
+    override suspend fun getWeather(location: WeatherLocation): Result<Weather> = runCatchingWeather {
         weatherApi.getForecast(location.latitude, location.longitude).toDomain(location)
     }
 
-    override suspend fun searchLocations(query: String): Result<List<WeatherLocation>> = runCatching {
+    override suspend fun searchLocations(query: String): Result<List<WeatherLocation>> = runCatchingWeather {
         geocodingApi.search(query).results.orEmpty().map { it.toDomain() }
     }
 }
+
+// Como runCatching, mas re-lanca CancellationException para nao quebrar o
+// cancelamento estruturado de corrotinas: o cancelamento do escopo do chamador
+// nao pode virar Result.failure (seria tratado como erro de rede).
+private inline fun <T> runCatchingWeather(block: () -> T): Result<T> =
+    try {
+        Result.success(block())
+    } catch (e: CancellationException) {
+        throw e
+    } catch (e: Throwable) {
+        Result.failure(e)
+    }
 
 // Mapeamento DTO -> dominio. Usa getOrNull para tolerar arrays de tamanhos
 // diferentes ou valores nulos que a API pode devolver em algumas horas/dias.
