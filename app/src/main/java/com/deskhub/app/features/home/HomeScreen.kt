@@ -21,6 +21,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import com.deskhub.app.core.design.DeskHubTheme
@@ -71,9 +72,9 @@ fun HomeContent(state: HomeUiState, modifier: Modifier = Modifier) {
             Spacer(Modifier.width(spacing.sm))
             Text(
                 text = secondsText,
-                style = typography.date,
+                style = typography.date.copy(fontSize = 32.sp),
                 color = colors.textMuted,
-                modifier = Modifier.padding(bottom = 26.dp),
+                modifier = Modifier.padding(bottom = 38.dp),
             )
         }
 
@@ -82,13 +83,13 @@ fun HomeContent(state: HomeUiState, modifier: Modifier = Modifier) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             Text(
                 text = weekday,
-                style = typography.headline,
+                style = typography.headline.copy(fontSize = 40.sp),
                 color = colors.accent,
             )
             Spacer(Modifier.width(spacing.md))
             Text(
                 text = dateText,
-                style = typography.date,
+                style = typography.date.copy(fontSize = 32.sp),
                 color = colors.textSecondary,
             )
         }
@@ -157,19 +158,19 @@ private fun AmbientTile(
                 imageVector = icon,
                 contentDescription = null,
                 tint = if (muted) colors.textMuted else colors.accent,
-                modifier = Modifier.height(16.dp),
+                modifier = Modifier.height(20.dp),
             )
             Spacer(Modifier.width(spacing.xs))
             Text(
                 text = title.uppercase(Locale.getDefault()),
-                style = typography.label,
+                style = typography.label.copy(fontSize = 15.sp),
                 color = colors.textMuted,
             )
         }
         Spacer(Modifier.height(spacing.xs))
         Text(
             text = body,
-            style = typography.body,
+            style = typography.body.copy(fontSize = 20.sp),
             color = if (muted) colors.textSecondary else colors.textPrimary,
         )
     }
