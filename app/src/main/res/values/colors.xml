@@ -1,0 +1,8 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <color name="day_background">#E9E8E2</color>
+    <color name="day_surface">#D4D6CE</color>
+    <color name="night_background">#343936</color>
+    <color name="sage">#A8B5A0</color>
+    <color name="blue_gray">#788B99</color>
+</resources>
