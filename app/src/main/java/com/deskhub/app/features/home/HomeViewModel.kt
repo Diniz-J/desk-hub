@@ -8,6 +8,7 @@ import com.deskhub.app.domain.model.CalendarEvent
 import com.deskhub.app.domain.repository.EventRepository
 import com.deskhub.app.domain.repository.TaskRepository
 import com.deskhub.app.domain.weather.Weather
+import com.deskhub.app.domain.weather.WeatherRefresh
 import com.deskhub.app.domain.weather.WeatherRepository
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.Flow
@@ -49,8 +50,11 @@ class HomeViewModel(
     // frio colhido com WhileSubscribed, para quando ninguem observa (ex.: o
     // dashboard esta em outra pagina), evitando polling agressivo. O cache
     // offline-first do repositorio cobre a ausencia de rede.
+    // Sem Loading inicial: o flow e frio e reinicia a cada nova inscricao, e um
+    // Loading no inicio fazia o tile voltar a "Loading weather" a cada retorno a
+    // Home, mesmo com cache fresco. O Loading da primeira abertura vem do
+    // initialValue do stateIn.
     private val weatherFlow: Flow<WeatherTileState> = flow {
-        emit(WeatherTileState.Loading)
         while (true) {
             emit(loadWeather())
             delay(WEATHER_REFRESH_MS)
@@ -95,6 +99,6 @@ class HomeViewModel(
 
     private companion object {
         // Intervalo de atualizacao do clima enquanto a Home esta ativa.
-        const val WEATHER_REFRESH_MS = 30 * 60 * 1000L
+        const val WEATHER_REFRESH_MS = WeatherRefresh.INTERVAL_MS
     }
 }

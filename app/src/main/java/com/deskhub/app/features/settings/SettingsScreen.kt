@@ -166,6 +166,16 @@ private fun WeatherLocationField(
     if (state.searching) {
         Spacer(Modifier.height(spacing.sm))
         Text("Searching...", style = typography.bodySmall, color = colors.textMuted)
+    } else if (state.failed) {
+        Spacer(Modifier.height(spacing.sm))
+        Text(
+            text = "Could not search right now",
+            style = typography.bodySmall,
+            color = colors.textMuted,
+        )
+    } else if (state.query.isNotBlank() && state.results.isEmpty()) {
+        Spacer(Modifier.height(spacing.sm))
+        Text("No city found", style = typography.bodySmall, color = colors.textMuted)
     }
 
     state.results.forEach { location ->
