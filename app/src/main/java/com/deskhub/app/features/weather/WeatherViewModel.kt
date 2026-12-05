@@ -4,6 +4,7 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.viewModelScope
 import com.deskhub.app.domain.weather.Weather
+import com.deskhub.app.domain.weather.WeatherRefresh
 import com.deskhub.app.domain.weather.WeatherRepository
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.Flow
@@ -26,8 +27,13 @@ class WeatherViewModel(
 
     // Mesmo padrao da Home: flow frio com WhileSubscribed, so renova enquanto
     // a pagina esta visivel; o cache offline-first cobre a ausencia de rede.
+    //
+    // Nao emite Loading aqui: o flow e frio e reinicia a cada nova inscricao,
+    // entao um Loading no inicio sobrescrevia o Available que o stateIn tinha
+    // retido e a pagina piscava "Loading weather..." a cada volta de aba, mesmo
+    // com cache fresco. O Loading inicial, da primeira abertura, vem do
+    // initialValue do stateIn.
     private val stream: Flow<WeatherScreenState> = flow {
-        emit(WeatherScreenState.Loading)
         while (true) {
             emit(load())
             delay(REFRESH_MS)
@@ -55,6 +61,6 @@ class WeatherViewModel(
     }
 
     private companion object {
-        const val REFRESH_MS = 30 * 60 * 1000L
+        const val REFRESH_MS = WeatherRefresh.INTERVAL_MS
     }
 }
