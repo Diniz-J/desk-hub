@@ -170,7 +170,13 @@ class WeatherTimeZoneTest {
                 name
             }
 
-            assertEquals("weather-io", dao.lastThreadName)
+            // Prefixo, nao igualdade exata: em debug mode o kotlinx.coroutines
+            // decora o nome da thread com " @coroutine#N" enquanto a corrotina
+            // roda. O que importa e ter saido para o dispatcher weather-io.
+            assertTrue(
+                "esperava a thread weather-io, veio ${dao.lastThreadName}",
+                dao.lastThreadName?.startsWith("weather-io") == true,
+            )
             assertNotEquals(
                 "serializar ~170 entradas na thread do chamador derruba frames",
                 callerThread,
@@ -206,7 +212,10 @@ class WeatherTimeZoneTest {
 
             runBlocking { withContext(Dispatchers.Unconfined) { repo.searchLocations("sao") } }
 
-            assertEquals("weather-io", searchThread)
+            assertTrue(
+                "esperava a thread weather-io, veio $searchThread",
+                searchThread?.startsWith("weather-io") == true,
+            )
         } finally {
             io.shutdownNow()
         }
@@ -238,7 +247,10 @@ class WeatherTimeZoneTest {
 
             runBlocking { withContext(Dispatchers.Unconfined) { repo.getSelectedLocation() } }
 
-            assertTrue(threadName == "weather-io")
+            assertTrue(
+                "esperava a thread weather-io, veio $threadName",
+                threadName?.startsWith("weather-io") == true,
+            )
         } finally {
             io.shutdownNow()
         }
