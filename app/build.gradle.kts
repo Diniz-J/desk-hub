@@ -107,6 +107,9 @@ dependencies {
     // Icones de clima animados (Meteocons via Lottie)
     implementation(libs.lottie.compose)
 
+    // Autorizacao de escopos do Google Calendar (Google Identity Services)
+    implementation(libs.play.services.auth)
+
     // Spotify: capa do album (Coil) e tokens cifrados (Security Crypto)
     implementation(libs.coil.compose)
     implementation(libs.androidx.security.crypto)

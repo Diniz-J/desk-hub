@@ -6,6 +6,9 @@ import com.deskhub.app.core.connectivity.ConnectivityObserver
 import com.deskhub.app.core.connectivity.NetworkConnectivityObserver
 import com.deskhub.app.core.database.DeskHubDatabase
 import com.deskhub.app.core.datastore.PreferencesRepository
+import com.deskhub.app.data.calendar.auth.CalendarAuthClient
+import com.deskhub.app.data.calendar.auth.CalendarConnectionStore
+import com.deskhub.app.data.calendar.auth.GoogleCalendarAuthClient
 import com.deskhub.app.data.repository.EventRepositoryImpl
 import com.deskhub.app.data.repository.NoteRepositoryImpl
 import com.deskhub.app.data.repository.TaskRepositoryImpl
@@ -44,6 +47,10 @@ class ServiceLocator(context: Context) {
     val preferencesRepository: PreferencesRepository = PreferencesRepository(context)
 
     val connectivityObserver: ConnectivityObserver = NetworkConnectivityObserver(context)
+
+    // Autorizacao da conta Google para o Calendar (Google Identity Services).
+    val calendarAuthClient: CalendarAuthClient =
+        GoogleCalendarAuthClient(context, CalendarConnectionStore(context))
 
     val noteRepository: NoteRepository = NoteRepositoryImpl(database.noteDao())
     val taskRepository: TaskRepository = TaskRepositoryImpl(database.taskDao())
