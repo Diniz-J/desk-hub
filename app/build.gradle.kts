@@ -1,3 +1,5 @@
+import java.util.Properties
+
 plugins {
     alias(libs.plugins.android.application)
     alias(libs.plugins.kotlin.android)
@@ -5,6 +7,17 @@ plugins {
     alias(libs.plugins.kotlin.serialization)
     alias(libs.plugins.ksp)
     alias(libs.plugins.paparazzi)
+}
+
+// Credenciais do Spotify ficam fora do versionamento: lidas do local.properties
+// (gitignored) ou da variavel de ambiente SPOTIFY_CLIENT_ID em CI. O Client ID
+// nao e secreto (identificador publico do fluxo PKCE), mas tambem nao e
+// hardcoded. Ausente, o build segue com string vazia e a integracao fica
+// desconectada ate ser configurado.
+val spotifyClientId: String = run {
+    val props = Properties()
+    rootProject.file("local.properties").takeIf { it.exists() }?.inputStream()?.use { props.load(it) }
+    props.getProperty("SPOTIFY_CLIENT_ID") ?: System.getenv("SPOTIFY_CLIENT_ID") ?: ""
 }
 
 android {
@@ -23,6 +36,11 @@ android {
         versionName = "0.1.0"
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
+
+        // Config do OAuth do Spotify exposta ao codigo via BuildConfig. O
+        // redirect usa um custom scheme registrado no AndroidManifest.
+        buildConfigField("String", "SPOTIFY_CLIENT_ID", "\"$spotifyClientId\"")
+        buildConfigField("String", "SPOTIFY_REDIRECT_URI", "\"deskhub://spotify-callback\"")
     }
 
     buildTypes {
@@ -49,6 +67,7 @@ android {
 
     buildFeatures {
         compose = true
+        buildConfig = true
     }
 
     packaging {
@@ -87,6 +106,10 @@ dependencies {
 
     // Icones de clima animados (Meteocons via Lottie)
     implementation(libs.lottie.compose)
+
+    // Spotify: capa do album (Coil) e tokens cifrados (Security Crypto)
+    implementation(libs.coil.compose)
+    implementation(libs.androidx.security.crypto)
 
     testImplementation(libs.junit)
 

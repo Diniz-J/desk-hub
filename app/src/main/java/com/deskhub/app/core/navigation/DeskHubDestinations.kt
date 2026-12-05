@@ -5,6 +5,7 @@ enum class DeskHubDestination(val label: String) {
     Weather("Weather"),
     Agenda("Agenda"),
     Notes("Notes"),
+    Spotify("Spotify"),
     Settings("Settings"),
     ;
 

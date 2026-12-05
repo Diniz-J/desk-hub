@@ -1,7 +1,7 @@
 <?xml version="1.0" encoding="utf-8"?>
 <manifest xmlns:android="http://schemas.android.com/apk/res/android">
 
-    <!-- Necessario para buscar o clima no Open-Meteo -->
+    <!-- Necessario para buscar o clima no Open-Meteo e falar com o Spotify -->
     <uses-permission android:name="android.permission.INTERNET" />
 
     <application
@@ -23,6 +23,20 @@
             <intent-filter>
                 <action android:name="android.intent.action.MAIN" />
                 <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+        </activity>
+
+        <!-- Captura o redirect do OAuth do Spotify (deskhub://spotify-callback) -->
+        <activity
+            android:name=".features.spotify.SpotifyAuthRedirectActivity"
+            android:exported="true"
+            android:launchMode="singleTask"
+            android:theme="@android:style/Theme.Translucent.NoTitleBar">
+            <intent-filter>
+                <action android:name="android.intent.action.VIEW" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <category android:name="android.intent.category.BROWSABLE" />
+                <data android:scheme="deskhub" android:host="spotify-callback" />
             </intent-filter>
         </activity>
     </application>
