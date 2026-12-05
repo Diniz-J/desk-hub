@@ -454,15 +454,14 @@ private fun DeviceSection(
     val spacing = DeskHubTheme.spacing
 
     SectionLabel("Device", Icons.Outlined.Devices)
-    current?.let {
-        Text(
-            text = "${it.name} · ${it.type}",
-            style = typography.body,
-            color = colors.textPrimary,
-        )
-        Spacer(Modifier.height(spacing.sm))
+    // A lista do Connect ja traz o dispositivo ativo; mostrar "current" acima
+    // dela repetia a mesma linha. Se a lista nao veio (falha na chamada), o
+    // dispositivo da reproducao e a unica informacao disponivel.
+    val listed = devices.ifEmpty { listOfNotNull(current) }
+    if (listed.isEmpty()) {
+        Text("No devices available", style = typography.bodySmall, color = colors.textMuted)
     }
-    devices.forEach { device ->
+    listed.forEach { device ->
         val active = device.isActive || device.id == current?.id
         Row(
             verticalAlignment = Alignment.CenterVertically,
@@ -495,7 +494,6 @@ private fun DeviceSection(
 private fun QueueSection(queue: PlaybackQueue) {
     val colors = DeskHubTheme.colors
     val typography = DeskHubTheme.typography
-    val spacing = DeskHubTheme.spacing
 
     SectionLabel("Queue", Icons.Outlined.MusicNote)
     if (queue.current == null && queue.upcoming.isEmpty()) {

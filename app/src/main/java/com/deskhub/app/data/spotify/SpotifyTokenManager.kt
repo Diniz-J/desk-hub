@@ -46,20 +46,29 @@ class SpotifyTokenManager(
      */
     suspend fun validAccessToken(): String? {
         val current = storage.accessToken
-        if (current != null && now() < storage.expiresAtEpochMs - EXPIRY_SKEW_MS) {
-            return current
-        }
-        return refresh()
+        if (current != null && isFresh()) return current
+        return renew(rejectedToken = null)
     }
 
-    /** Forca a renovacao do access token. Serializada por mutex. */
-    suspend fun refresh(): String? = refreshMutex.withLock {
-        // Outra corrotina pode ter renovado enquanto esperavamos o lock.
-        val fresh = storage.accessToken
-        if (fresh != null && now() < storage.expiresAtEpochMs - EXPIRY_SKEW_MS) {
-            return fresh
-        }
-        val refreshToken = storage.refreshToken ?: return null
+    /**
+     * Renova depois de um 401 da Web API. A expiracao pelo relogio nao serve de
+     * critério aqui: o token pode ter sido revogado (logout no Spotify, troca de
+     * senha) ou o relogio do tablet pode estar adiantado. Recebe o token que
+     * levou 401 para nao devolve-lo de novo - e para aproveitar o token novo se
+     * outra corrotina ja tiver renovado.
+     */
+    suspend fun refreshAfterFailure(rejectedToken: String?): String? = renew(rejectedToken)
+
+    /** Renovacao serializada por mutex: uma chamada de rede por vez. */
+    private suspend fun renew(rejectedToken: String?): String? = refreshMutex.withLock {
+        val current = storage.accessToken
+        // Outra corrotina pode ter renovado enquanto esperavamos o lock. Depois
+        // de um 401 so aproveitamos o cache se ele for diferente do recusado.
+        val reusable = current != null && current != rejectedToken &&
+            (rejectedToken != null || isFresh())
+        if (reusable) return@withLock current
+
+        val refreshToken = storage.refreshToken ?: return@withLock null
         try {
             val response = authApi.refreshToken(refreshToken = refreshToken, clientId = clientId)
             saveTokens(response)
@@ -76,6 +85,8 @@ class SpotifyTokenManager(
             null
         }
     }
+
+    private fun isFresh(): Boolean = now() < storage.expiresAtEpochMs - EXPIRY_SKEW_MS
 
     private companion object {
         // Renova com folga para evitar usar um token que expira no meio da chamada.

@@ -41,6 +41,7 @@ class FakeSpotifyAuthApi(
 ) : SpotifyAuthApi {
     var refreshCount = 0
     var exchangeCount = 0
+    var lastCode: String? = null
 
     fun setToken(token: TokenResponseDto) { this.token = token }
     fun setFailure(code: Int?) { this.failCode = code }
@@ -53,6 +54,7 @@ class FakeSpotifyAuthApi(
         codeVerifier: String,
     ): TokenResponseDto {
         exchangeCount++
+        lastCode = code
         failCode?.let { throw httpException(it) }
         return token
     }
@@ -74,6 +76,10 @@ class FakeSpotifyApi(
     var devices: DevicesResponseDto = DevicesResponseDto(),
     var queue: QueueResponseDto = QueueResponseDto(),
     var playbackThrows: Throwable? = null,
+    var devicesThrows: Throwable? = null,
+    var queueThrows: Throwable? = null,
+    /** Codigo devolvido pelos comandos de controle. 2xx = sucesso. */
+    var commandCode: Int = 204,
 ) : SpotifyApi {
     var lastTransfer: TransferPlaybackBody? = null
     var lastVolume: Int? = null
@@ -83,23 +89,37 @@ class FakeSpotifyApi(
         return playback
     }
 
-    override suspend fun getDevices(): DevicesResponseDto = devices
-    override suspend fun getQueue(): QueueResponseDto = queue
+    override suspend fun getDevices(): DevicesResponseDto {
+        devicesThrows?.let { throw it }
+        return devices
+    }
 
-    override suspend fun play(): Response<Unit> = Response.success(Unit)
-    override suspend fun pause(): Response<Unit> = Response.success(Unit)
-    override suspend fun next(): Response<Unit> = Response.success(Unit)
-    override suspend fun previous(): Response<Unit> = Response.success(Unit)
+    override suspend fun getQueue(): QueueResponseDto {
+        queueThrows?.let { throw it }
+        return queue
+    }
+
+    override suspend fun play(): Response<Unit> = commandResponse()
+    override suspend fun pause(): Response<Unit> = commandResponse()
+    override suspend fun next(): Response<Unit> = commandResponse()
+    override suspend fun previous(): Response<Unit> = commandResponse()
 
     override suspend fun setVolume(volumePercent: Int): Response<Unit> {
         lastVolume = volumePercent
-        return Response.success(Unit)
+        return commandResponse()
     }
 
     override suspend fun transferPlayback(body: TransferPlaybackBody): Response<Unit> {
         lastTransfer = body
-        return Response.success(Unit)
+        return commandResponse()
     }
+
+    private fun commandResponse(): Response<Unit> =
+        if (commandCode in 200..299) {
+            Response.success(commandCode, Unit)
+        } else {
+            Response.error(commandCode, "".toResponseBody(null))
+        }
 }
 
 fun httpException(code: Int): HttpException =

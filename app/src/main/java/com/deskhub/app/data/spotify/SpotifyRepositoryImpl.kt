@@ -49,25 +49,33 @@ class SpotifyRepositoryImpl(
 
     override suspend fun completeAuthorization(callbackUri: String): Result<Unit> = runCatchingSpotify {
         val params = parseQuery(callbackUri)
-        params["error"]?.let { error("Autorizacao negada: $it") }
 
-        val code = params["code"] ?: error("Callback sem code")
-        val returnedState = params["state"]
+        // O state vem primeiro, inclusive antes de olhar "error": a Activity de
+        // redirect e exported, e um callback de outra origem nao pode encerrar o
+        // fluxo que o usuario tem em andamento.
         val expectedState = storage.pendingState
-        if (expectedState == null || returnedState != expectedState) {
+        if (expectedState == null || params["state"] != expectedState) {
             error("State do OAuth nao confere")
         }
-        val verifier = storage.pendingCodeVerifier ?: error("code_verifier ausente")
 
-        val response = authApi.exchangeCode(
-            code = code,
-            redirectUri = redirectUri,
-            clientId = clientId,
-            codeVerifier = verifier,
-        )
-        tokenManager.saveTokens(response)
-        storage.pendingState = null
-        storage.pendingCodeVerifier = null
+        // Daqui em diante o callback e nosso. state e code_verifier sao de uso
+        // unico: saem do disco qualquer que seja o desfecho.
+        try {
+            params["error"]?.let { error("Autorizacao negada: $it") }
+            val code = params["code"]?.takeIf { it.isNotBlank() } ?: error("Callback sem code")
+            val verifier = storage.pendingCodeVerifier ?: error("code_verifier ausente")
+
+            val response = authApi.exchangeCode(
+                code = code,
+                redirectUri = redirectUri,
+                clientId = clientId,
+                codeVerifier = verifier,
+            )
+            tokenManager.saveTokens(response)
+        } finally {
+            storage.pendingState = null
+            storage.pendingCodeVerifier = null
+        }
     }
 
     override suspend fun disconnect() {
@@ -76,10 +84,12 @@ class SpotifyRepositoryImpl(
 
     override suspend fun getPlaybackState(): Result<PlaybackState?> = runCatchingSpotify {
         val response = api.getPlayback()
-        // 204 = nada tocando / nenhum dispositivo ativo.
-        if (response.code() == 204 || response.body() == null) return@runCatchingSpotify null
+        // Erro de verdade vira failure: a UI precisa distinguir "nada tocando"
+        // de "nao consegui falar com o Spotify".
         if (!response.isSuccessful) throw httpError(response)
-        response.body()!!.toDomain()
+        // 204 = nada tocando / nenhum dispositivo ativo.
+        val body = response.body() ?: return@runCatchingSpotify null
+        body.toDomain()
     }
 
     override suspend fun getDevices(): Result<List<PlaybackDevice>> = runCatchingSpotify {
