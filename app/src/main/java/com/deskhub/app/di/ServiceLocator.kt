@@ -2,6 +2,8 @@ package com.deskhub.app.di
 
 import android.content.Context
 import com.deskhub.app.BuildConfig
+import com.deskhub.app.core.connectivity.ConnectivityObserver
+import com.deskhub.app.core.connectivity.NetworkConnectivityObserver
 import com.deskhub.app.core.database.DeskHubDatabase
 import com.deskhub.app.core.datastore.PreferencesRepository
 import com.deskhub.app.data.calendar.auth.CalendarAuthClient
@@ -43,6 +45,8 @@ class ServiceLocator(context: Context) {
     val database: DeskHubDatabase = DeskHubDatabase.build(context)
 
     val preferencesRepository: PreferencesRepository = PreferencesRepository(context)
+
+    val connectivityObserver: ConnectivityObserver = NetworkConnectivityObserver(context)
 
     // Autorizacao da conta Google para o Calendar (Google Identity Services).
     val calendarAuthClient: CalendarAuthClient =
