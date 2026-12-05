@@ -2,6 +2,8 @@ package com.deskhub.app.di
 
 import android.content.Context
 import com.deskhub.app.BuildConfig
+import com.deskhub.app.core.connectivity.ConnectivityObserver
+import com.deskhub.app.core.connectivity.NetworkConnectivityObserver
 import com.deskhub.app.core.database.DeskHubDatabase
 import com.deskhub.app.core.datastore.PreferencesRepository
 import com.deskhub.app.data.repository.EventRepositoryImpl
@@ -40,6 +42,8 @@ class ServiceLocator(context: Context) {
     val database: DeskHubDatabase = DeskHubDatabase.build(context)
 
     val preferencesRepository: PreferencesRepository = PreferencesRepository(context)
+
+    val connectivityObserver: ConnectivityObserver = NetworkConnectivityObserver(context)
 
     val noteRepository: NoteRepository = NoteRepositoryImpl(database.noteDao())
     val taskRepository: TaskRepository = TaskRepositoryImpl(database.taskDao())

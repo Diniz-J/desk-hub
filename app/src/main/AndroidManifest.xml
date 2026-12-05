@@ -3,6 +3,8 @@
 
     <!-- Necessario para buscar o clima no Open-Meteo e falar com o Spotify -->
     <uses-permission android:name="android.permission.INTERNET" />
+    <!-- Monitorar a disponibilidade real de internet (sync oportunista) -->
+    <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
 
     <application
         android:name=".DeskHubApplication"
