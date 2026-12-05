@@ -7,7 +7,9 @@ import com.deskhub.app.core.util.DeskHubClock
 import com.deskhub.app.domain.model.CalendarEvent
 import com.deskhub.app.domain.repository.EventRepository
 import com.deskhub.app.domain.repository.TaskRepository
+import com.deskhub.app.domain.spotify.SpotifyRepository
 import com.deskhub.app.domain.weather.Weather
+import com.deskhub.app.domain.weather.WeatherRefresh
 import com.deskhub.app.domain.weather.WeatherRepository
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.Flow
@@ -24,7 +26,7 @@ data class HomeUiState(
     val nextEvent: CalendarEvent? = null,
     val pendingTaskCount: Int = 0,
     val weather: WeatherTileState = WeatherTileState.NoLocation,
-    val music: MusicPlaceholder = MusicPlaceholder.Idle,
+    val music: MusicTileState = MusicTileState.Disconnected,
 )
 
 /** Estado do bloco de clima na Home. */
@@ -35,25 +37,44 @@ sealed interface WeatherTileState {
     data class Available(val weather: Weather) : WeatherTileState
 }
 
-sealed interface MusicPlaceholder {
-    data object Idle : MusicPlaceholder
+/**
+ * Estado discreto da musica na Home. Reflete o Spotify sem capa, controles ou
+ * progresso - apenas faixa, artista e estado, como pede o padrao da tela.
+ */
+sealed interface MusicTileState {
+    data object Disconnected : MusicTileState
+    data object Idle : MusicTileState
+    data class Playing(val title: String, val artists: String, val isPlaying: Boolean) : MusicTileState
 }
 
 class HomeViewModel(
     eventRepository: EventRepository,
     taskRepository: TaskRepository,
     private val weatherRepository: WeatherRepository,
+    private val spotifyRepository: SpotifyRepository,
 ) : ViewModel() {
 
     // Renova o clima enquanto a Home esta sendo observada. Por ser um flow
     // frio colhido com WhileSubscribed, para quando ninguem observa (ex.: o
     // dashboard esta em outra pagina), evitando polling agressivo. O cache
     // offline-first do repositorio cobre a ausencia de rede.
+    // Sem Loading inicial: o flow e frio e reinicia a cada nova inscricao, e um
+    // Loading no inicio fazia o tile voltar a "Loading weather" a cada retorno a
+    // Home, mesmo com cache fresco. O Loading da primeira abertura vem do
+    // initialValue do stateIn.
     private val weatherFlow: Flow<WeatherTileState> = flow {
-        emit(WeatherTileState.Loading)
         while (true) {
             emit(loadWeather())
             delay(WEATHER_REFRESH_MS)
+        }
+    }
+
+    // Musica na Home: consulta mais leve (15s) que a aba Spotify. Para quando
+    // ninguem observa (WhileSubscribed). Enquanto desconectado nao vai a rede.
+    private val musicFlow: Flow<MusicTileState> = flow {
+        while (true) {
+            emit(loadMusic())
+            delay(MUSIC_REFRESH_MS)
         }
     }
 
@@ -62,12 +83,14 @@ class HomeViewModel(
         eventRepository.observeUpcoming(Instant.now()),
         taskRepository.observePending(),
         weatherFlow,
-    ) { now, events, pending, weather ->
+        musicFlow,
+    ) { now, events, pending, weather, music ->
         HomeUiState(
             now = now,
             nextEvent = events.firstOrNull(),
             pendingTaskCount = pending.size,
             weather = weather,
+            music = music,
         )
     }.stateIn(
         scope = viewModelScope,
@@ -83,18 +106,40 @@ class HomeViewModel(
         )
     }
 
+    private suspend fun loadMusic(): MusicTileState {
+        if (!spotifyRepository.connected.value) return MusicTileState.Disconnected
+        return spotifyRepository.getPlaybackState().fold(
+            onSuccess = { playback ->
+                if (playback == null) {
+                    MusicTileState.Idle
+                } else {
+                    MusicTileState.Playing(
+                        title = playback.track.title,
+                        artists = playback.track.artists,
+                        isPlaying = playback.isPlaying,
+                    )
+                }
+            },
+            // Falha do Spotify nunca derruba a Home: cai para o estado silencioso.
+            onFailure = { MusicTileState.Idle },
+        )
+    }
+
     class Factory(
         private val eventRepository: EventRepository,
         private val taskRepository: TaskRepository,
         private val weatherRepository: WeatherRepository,
+        private val spotifyRepository: SpotifyRepository,
     ) : ViewModelProvider.Factory {
         @Suppress("UNCHECKED_CAST")
         override fun <T : ViewModel> create(modelClass: Class<T>): T =
-            HomeViewModel(eventRepository, taskRepository, weatherRepository) as T
+            HomeViewModel(eventRepository, taskRepository, weatherRepository, spotifyRepository) as T
     }
 
     private companion object {
         // Intervalo de atualizacao do clima enquanto a Home esta ativa.
-        const val WEATHER_REFRESH_MS = 30 * 60 * 1000L
+        const val WEATHER_REFRESH_MS = WeatherRefresh.INTERVAL_MS
+        // Musica atualiza mais vezes por mudar com frequencia.
+        const val MUSIC_REFRESH_MS = 15 * 1000L
     }
 }

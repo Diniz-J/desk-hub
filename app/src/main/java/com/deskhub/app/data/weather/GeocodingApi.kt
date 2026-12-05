@@ -7,6 +7,9 @@ import retrofit2.http.Query
 /**
  * Busca de cidades por nome (Geocoding API do Open-Meteo). Usado para o
  * usuario escolher a localizacao do clima sem depender de GPS.
+ *
+ * O repositorio sobrescreve [search]'s `language` com o idioma do aparelho: o
+ * default fixo em "pt" devolvia nomes em portugues numa UI em ingles.
  */
 interface GeocodingApi {
     @GET("v1/search")

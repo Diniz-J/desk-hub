@@ -78,8 +78,10 @@ class AgendaViewModel(
                     title = current.title.trim(),
                     startAt = start,
                     endAt = start.plusSeconds(60 * 60),
+                    timeZone = ZoneId.systemDefault().id,
                     location = current.location.trim().ifBlank { null },
-                    source = "local",
+                    source = CalendarEvent.SOURCE_LOCAL,
+                    updatedAt = now,
                 )
                 viewModelScope.launch {
                     eventRepository.upsert(event)
