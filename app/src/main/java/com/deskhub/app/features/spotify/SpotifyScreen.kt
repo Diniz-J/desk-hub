@@ -34,10 +34,13 @@ import androidx.compose.material3.Slider
 import androidx.compose.material3.SliderDefaults
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
@@ -52,10 +55,15 @@ import androidx.lifecycle.viewmodel.compose.viewModel
 import coil.compose.AsyncImage
 import com.deskhub.app.core.design.DeskHubTheme
 import com.deskhub.app.di.ServiceLocator
+import com.deskhub.app.domain.spotify.PlaybackContent
 import com.deskhub.app.domain.spotify.PlaybackDevice
 import com.deskhub.app.domain.spotify.PlaybackQueue
 import com.deskhub.app.domain.spotify.PlaybackState
 import com.deskhub.app.domain.spotify.QueueTrack
+import com.deskhub.app.domain.spotify.SpotifyAuthError
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
+import java.util.Locale
 
 @Composable
 fun SpotifyScreen(serviceLocator: ServiceLocator, modifier: Modifier = Modifier) {
@@ -97,7 +105,8 @@ fun SpotifyContent(
     modifier: Modifier = Modifier,
 ) {
     when (state) {
-        SpotifyUiState.Disconnected -> ConnectPrompt(onConnect, modifier)
+        SpotifyUiState.NotConfigured -> NotConfiguredState(modifier)
+        is SpotifyUiState.Disconnected -> ConnectPrompt(state.error, onConnect, modifier)
         SpotifyUiState.Loading -> CenteredHint(Icons.Outlined.MusicNote, "Loading Spotify...", modifier)
         SpotifyUiState.Idle -> IdleState(onDisconnect, modifier)
         SpotifyUiState.Unavailable -> CenteredHint(Icons.Outlined.MusicNote, "Spotify unavailable", modifier)
@@ -116,7 +125,11 @@ fun SpotifyContent(
 }
 
 @Composable
-private fun ConnectPrompt(onConnect: () -> Unit, modifier: Modifier = Modifier) {
+private fun ConnectPrompt(
+    error: SpotifyAuthError?,
+    onConnect: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
     val colors = DeskHubTheme.colors
     val typography = DeskHubTheme.typography
     val spacing = DeskHubTheme.spacing
@@ -139,6 +152,10 @@ private fun ConnectPrompt(onConnect: () -> Unit, modifier: Modifier = Modifier) 
             style = typography.bodySmall,
             color = colors.textMuted,
         )
+        if (error != null) {
+            Spacer(Modifier.height(spacing.sm))
+            Text(error.message(), style = typography.bodySmall, color = colors.textSecondary)
+        }
         Spacer(Modifier.height(spacing.lg))
         Box(
             modifier = Modifier
@@ -147,8 +164,44 @@ private fun ConnectPrompt(onConnect: () -> Unit, modifier: Modifier = Modifier) 
                 .clickable(onClick = onConnect)
                 .padding(horizontal = spacing.xl, vertical = spacing.md),
         ) {
-            Text("Connect Spotify", style = typography.body, color = colors.background)
+            Text(
+                text = if (error != null) "Try again" else "Connect Spotify",
+                style = typography.body,
+                color = colors.background,
+            )
         }
+    }
+}
+
+/**
+ * O build pode sair sem SPOTIFY_CLIENT_ID (local.properties nao e versionado).
+ * Sem o id, "Connect Spotify" so abriria uma pagina de erro do Spotify - melhor
+ * dizer o que falta.
+ */
+@Composable
+private fun NotConfiguredState(modifier: Modifier = Modifier) {
+    val colors = DeskHubTheme.colors
+    val typography = DeskHubTheme.typography
+    val spacing = DeskHubTheme.spacing
+    Column(
+        modifier = modifier.fillMaxSize(),
+        horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.Center,
+    ) {
+        Icon(
+            imageVector = Icons.Outlined.MusicNote,
+            contentDescription = null,
+            tint = colors.textMuted,
+            modifier = Modifier.size(56.dp),
+        )
+        Spacer(Modifier.height(spacing.md))
+        Text("Spotify not configured", style = typography.title, color = colors.textPrimary)
+        Spacer(Modifier.height(spacing.xs))
+        Text(
+            "Add SPOTIFY_CLIENT_ID to local.properties and rebuild.",
+            style = typography.bodySmall,
+            color = colors.textMuted,
+        )
     }
 }
 
@@ -203,6 +256,7 @@ private fun ActiveState(
         NowPlaying(
             playback = state.playback,
             progressMs = state.progressMs,
+            notice = state.notice,
             onPlay = onPlay,
             onPause = onPause,
             onNext = onNext,
@@ -226,6 +280,7 @@ private fun ActiveState(
 private fun NowPlaying(
     playback: PlaybackState,
     progressMs: Long,
+    notice: SpotifyNotice?,
     onPlay: () -> Unit,
     onPause: () -> Unit,
     onNext: () -> Unit,
@@ -248,14 +303,23 @@ private fun NowPlaying(
                 maxLines = 2,
                 overflow = TextOverflow.Ellipsis,
             )
-            Spacer(Modifier.height(spacing.xs))
-            Text(
-                text = track.artists,
-                style = typography.body.copy(fontSize = 18.sp),
-                color = colors.textSecondary,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-            )
+            // Anuncio e podcast chegam sem artista: rotula o anuncio e omite a
+            // linha no episodio, em vez de mostrar um "Unknown artist".
+            val subtitle = when {
+                playback.content == PlaybackContent.Ad -> "Advertisement"
+                track.artists.isNotBlank() -> track.artists
+                else -> null
+            }
+            if (subtitle != null) {
+                Spacer(Modifier.height(spacing.xs))
+                Text(
+                    text = subtitle,
+                    style = typography.body.copy(fontSize = 18.sp),
+                    color = colors.textSecondary,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+            }
             if (track.album.isNotBlank()) {
                 Text(
                     text = track.album,
@@ -281,11 +345,28 @@ private fun NowPlaying(
         onPrevious = onPrevious,
     )
 
+    if (notice != null) {
+        Spacer(Modifier.height(spacing.xs))
+        Text(notice.message(), style = typography.bodySmall, color = colors.textSecondary)
+    }
+
     val volume = playback.device?.volumePercent
     if (volume != null && playback.supportsControl) {
         Spacer(Modifier.height(spacing.sm))
         VolumeControl(volumePercent = volume, onVolume = onVolume)
     }
+}
+
+private fun SpotifyAuthError.message(): String = when (this) {
+    SpotifyAuthError.Denied -> "Authorization was denied on Spotify."
+    SpotifyAuthError.ExchangeFailed -> "Couldn't finish connecting. Check the network and retry."
+}
+
+private fun SpotifyNotice.message(): String = when (this) {
+    SpotifyNotice.NoActiveDevice -> "No active device. Start playback on Spotify first."
+    SpotifyNotice.NotAllowed -> "Spotify didn't allow that."
+    SpotifyNotice.RateLimited -> "Too many requests. Try again shortly."
+    SpotifyNotice.Failed -> "Couldn't reach Spotify."
 }
 
 @Composable
@@ -417,8 +498,16 @@ private fun ControlButton(
 private fun VolumeControl(volumePercent: Int, onVolume: (Int) -> Unit) {
     val colors = DeskHubTheme.colors
     val spacing = DeskHubTheme.spacing
+    val scope = rememberCoroutineScope()
     // Estado local para o arraste fluir; so envia a API ao soltar.
-    var sliderValue by remember(volumePercent) { mutableFloatStateOf(volumePercent.toFloat()) }
+    var sliderValue by remember { mutableFloatStateOf(volumePercent.toFloat()) }
+    // Enquanto o dedo esta no controle - e por um instante depois, enquanto o
+    // Spotify registra o valor - o poll nao pode reposicionar o thumb.
+    var holdLocal by remember { mutableStateOf(false) }
+
+    LaunchedEffect(volumePercent) {
+        if (!holdLocal) sliderValue = volumePercent.toFloat()
+    }
 
     Row(verticalAlignment = Alignment.CenterVertically) {
         Icon(
@@ -430,8 +519,17 @@ private fun VolumeControl(volumePercent: Int, onVolume: (Int) -> Unit) {
         Spacer(Modifier.width(spacing.sm))
         Slider(
             value = sliderValue,
-            onValueChange = { sliderValue = it },
-            onValueChangeFinished = { onVolume(sliderValue.toInt()) },
+            onValueChange = {
+                holdLocal = true
+                sliderValue = it
+            },
+            onValueChangeFinished = {
+                onVolume(sliderValue.toInt())
+                scope.launch {
+                    delay(VOLUME_HOLD_MS)
+                    holdLocal = false
+                }
+            },
             valueRange = 0f..100f,
             colors = SliderDefaults.colors(
                 thumbColor = colors.accent,
@@ -525,13 +623,15 @@ private fun QueueRow(track: QueueTrack, highlighted: Boolean) {
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
             )
-            Text(
-                text = track.artists,
-                style = typography.bodySmall,
-                color = colors.textMuted,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-            )
+            if (track.artists.isNotBlank()) {
+                Text(
+                    text = track.artists,
+                    style = typography.bodySmall,
+                    color = colors.textMuted,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+            }
         }
     }
 }
@@ -547,7 +647,7 @@ private fun SectionLabel(label: String, icon: ImageVector) {
     ) {
         Icon(imageVector = icon, contentDescription = null, tint = colors.textMuted, modifier = Modifier.size(16.dp))
         Spacer(Modifier.width(spacing.xs))
-        Text(label.uppercase(), style = typography.label, color = colors.textMuted)
+        Text(label.uppercase(Locale.ROOT), style = typography.label, color = colors.textMuted)
     }
 }
 
@@ -582,11 +682,16 @@ private fun CenteredHint(icon: ImageVector, text: String, modifier: Modifier = M
     }
 }
 
+// Locale.ROOT: o formato do cronometro nao segue o idioma do tablet - em
+// locales de digitos proprios, "%d" renderizaria numeros nao-ASCII.
 private fun formatMs(ms: Long): String {
     val totalSeconds = (ms / 1000).coerceAtLeast(0)
     val minutes = totalSeconds / 60
     val seconds = totalSeconds % 60
-    return "%d:%02d".format(minutes, seconds)
+    return String.format(Locale.ROOT, "%d:%02d", minutes, seconds)
 }
 
 private const val QUEUE_LIMIT = 15
+
+/** Janela em que o volume local ignora o poll depois de soltar o slider. */
+private const val VOLUME_HOLD_MS = 1_500L

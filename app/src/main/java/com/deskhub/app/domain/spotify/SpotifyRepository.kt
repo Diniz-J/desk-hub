@@ -13,8 +13,22 @@ import kotlinx.coroutines.flow.StateFlow
  */
 interface SpotifyRepository {
 
+    /**
+     * false quando o build saiu sem SPOTIFY_CLIENT_ID (ausente no
+     * local.properties e no ambiente). Sem ele nao ha fluxo de OAuth possivel,
+     * e a UI avisa em vez de abrir uma pagina de erro do Spotify.
+     */
+    val isConfigured: Boolean
+
     /** true enquanto ha refresh token valido armazenado. Reage a conexao/logout. */
     val connected: StateFlow<Boolean>
+
+    /**
+     * Motivo da ultima autorizacao que nao deu certo, ou null. Zerado quando o
+     * usuario comeca uma nova tentativa ([createAuthorizationUrl]) e quando uma
+     * autorizacao conclui.
+     */
+    val authError: StateFlow<SpotifyAuthError?>
 
     /**
      * Monta a URL de autorizacao do Spotify (pagina oficial) e guarda o

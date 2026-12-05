@@ -3,7 +3,18 @@ package com.deskhub.app.domain.spotify
 /** Estado da reproducao: so faz sentido quando ha faixa ativa. */
 enum class PlaybackStatus { Playing, Paused }
 
-/** Faixa em reproducao. [albumArtUrl] e nulo quando a API nao traz capa. */
+/**
+ * O que esta tocando. O Spotify reaproveita o mesmo payload para musica,
+ * podcast e anuncio, mas eles nao tem os mesmos campos: episodio e anuncio
+ * chegam sem artista e sem album.
+ */
+enum class PlaybackContent { Track, Episode, Ad, Unknown }
+
+/**
+ * Faixa em reproducao. [albumArtUrl] e nulo quando a API nao traz capa.
+ * [artists] e [album] vem vazios em podcast e anuncio - a UI omite a linha em
+ * vez de inventar "Unknown artist".
+ */
 data class TrackInfo(
     val id: String?,
     val title: String,
@@ -37,6 +48,7 @@ data class PlaybackState(
     val status: PlaybackStatus,
     val progressMs: Long,
     val device: PlaybackDevice?,
+    val content: PlaybackContent = PlaybackContent.Track,
 ) {
     val supportsControl: Boolean get() = device?.isRestricted != true
     val isPlaying: Boolean get() = status == PlaybackStatus.Playing
