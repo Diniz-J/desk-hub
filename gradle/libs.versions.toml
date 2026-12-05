@@ -21,6 +21,10 @@ kotlinxSerialization = "1.7.3"
 
 # UI
 lottie = "6.6.0"
+coil = "2.7.0"
+
+# Spotify: armazenamento seguro de tokens
+securityCrypto = "1.1.0-alpha06"
 
 # Testing
 junit = "4.13.2"
@@ -54,6 +58,12 @@ okhttp = { group = "com.squareup.okhttp3", name = "okhttp", version.ref = "okhtt
 kotlinx-serialization-json = { group = "org.jetbrains.kotlinx", name = "kotlinx-serialization-json", version.ref = "kotlinxSerialization" }
 
 lottie-compose = { group = "com.airbnb.android", name = "lottie-compose", version.ref = "lottie" }
+
+# Carregamento da capa do album (aba Spotify)
+coil-compose = { group = "io.coil-kt", name = "coil-compose", version.ref = "coil" }
+
+# Tokens do Spotify cifrados em repouso (Android Keystore)
+androidx-security-crypto = { group = "androidx.security", name = "security-crypto", version.ref = "securityCrypto" }
 
 junit = { group = "junit", name = "junit", version.ref = "junit" }
 

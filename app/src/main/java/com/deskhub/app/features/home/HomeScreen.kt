@@ -49,6 +49,7 @@ fun HomeScreen(
             eventRepository = serviceLocator.eventRepository,
             taskRepository = serviceLocator.taskRepository,
             weatherRepository = serviceLocator.weatherRepository,
+            spotifyRepository = serviceLocator.spotifyRepository,
         ),
     )
     val state by vm.uiState.collectAsStateWithLifecycle()
@@ -195,11 +196,16 @@ private fun AmbientRow(state: HomeUiState) {
         verticalAlignment = Alignment.Top,
         modifier = Modifier.padding(top = spacing.md),
     ) {
+        val music = state.music
         AmbientTile(
             icon = Icons.Outlined.MusicNote,
             title = "Music",
-            body = "Nothing playing",
-            muted = true,
+            body = when (music) {
+                is MusicTileState.Playing -> "${music.title} · ${music.artists}"
+                else -> "Nothing playing"
+            },
+            // Tocando acende; pausado ou sem reproducao fica discreto.
+            muted = music !is MusicTileState.Playing || !music.isPlaying,
         )
         AmbientTile(
             icon = Icons.Outlined.Event,
