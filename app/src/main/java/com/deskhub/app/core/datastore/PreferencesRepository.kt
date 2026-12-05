@@ -10,6 +10,7 @@ import androidx.datastore.preferences.core.stringPreferencesKey
 import androidx.datastore.preferences.preferencesDataStore
 import com.deskhub.app.core.util.ThemeSchedule
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.map
 
 enum class ThemeMode { AUTO, LIGHT, DARK }
@@ -50,10 +51,29 @@ class PreferencesRepository(private val context: Context) {
         context.dataStore.edit { it[Keys.NIGHT_START_HOUR] = hour.coerceIn(0, 23) }
     }
 
+    // --- Sincronizacao incremental do Google Calendar ---
+    // O syncToken nao e segredo (apenas um cursor da API). Fica aqui no
+    // DataStore; os tokens de OAuth, esses sim sensiveis, serao guardados
+    // cifrados em outra camada.
+
+    /** Cursor da ultima sincronizacao incremental de eventos, ou null para full sync. */
+    suspend fun getSyncToken(): String? =
+        context.dataStore.data.first()[Keys.GOOGLE_SYNC_TOKEN]
+
+    suspend fun setSyncToken(token: String) {
+        context.dataStore.edit { it[Keys.GOOGLE_SYNC_TOKEN] = token }
+    }
+
+    /** Invalida o cursor, forcando uma sincronizacao completa na proxima vez. */
+    suspend fun clearSyncToken() {
+        context.dataStore.edit { it.remove(Keys.GOOGLE_SYNC_TOKEN) }
+    }
+
     private object Keys {
         val THEME = stringPreferencesKey("theme_mode")
         val DAY_START_HOUR = intPreferencesKey("day_start_hour")
         val NIGHT_START_HOUR = intPreferencesKey("night_start_hour")
         val KEEP_SCREEN_ON = booleanPreferencesKey("keep_screen_on")
+        val GOOGLE_SYNC_TOKEN = stringPreferencesKey("google_calendar_sync_token")
     }
 }
