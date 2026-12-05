@@ -8,6 +8,7 @@ import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
+import java.util.Locale
 
 /**
  * Tolerância do parser a respostas reais do Open-Meteo: nulos dentro dos arrays
@@ -268,7 +269,9 @@ class WeatherPayloadToleranceTest {
         val times = (0 until hours).joinToString(",") {
             "\"2026-12-%02dT%02d:00\"".format(4 + it / 24, it % 24)
         }
-        val temps = (0 until hours).joinToString(",") { "%.1f".format(20.0 + it % 10) }
+        // Locale.ROOT: sem isso, em locales com virgula decimal (ex.: pt-BR) o
+        // payload sairia "20,0" e quebraria tanto o JSON quanto o replace do QA-05d.
+        val temps = (0 until hours).joinToString(",") { "%.1f".format(Locale.ROOT, 20.0 + it % 10) }
         val pops = (0 until hours).joinToString(",") { "${it % 101}" }
         val codes = (0 until hours).joinToString(",") { "${listOf(0, 1, 2, 3, 61, 63, 80, 95)[it % 8]}" }
         val dTimes = (0 until 7).joinToString(",") { "\"2026-12-%02d\"".format(4 + it) }

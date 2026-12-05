@@ -1,6 +1,7 @@
 package com.deskhub.app.di
 
 import android.content.Context
+import com.deskhub.app.BuildConfig
 import com.deskhub.app.core.database.DeskHubDatabase
 import com.deskhub.app.core.datastore.PreferencesRepository
 import com.deskhub.app.data.calendar.auth.CalendarAuthClient
@@ -9,15 +10,25 @@ import com.deskhub.app.data.calendar.auth.GoogleCalendarAuthClient
 import com.deskhub.app.data.repository.EventRepositoryImpl
 import com.deskhub.app.data.repository.NoteRepositoryImpl
 import com.deskhub.app.data.repository.TaskRepositoryImpl
+import com.deskhub.app.data.spotify.SpotifyApi
+import com.deskhub.app.data.spotify.SpotifyAuthApi
+import com.deskhub.app.data.spotify.SpotifyAuthInterceptor
+import com.deskhub.app.data.spotify.SpotifyRateLimitInterceptor
+import com.deskhub.app.data.spotify.SpotifyRepositoryImpl
+import com.deskhub.app.data.spotify.SpotifyTokenAuthenticator
+import com.deskhub.app.data.spotify.SpotifyTokenManager
+import com.deskhub.app.data.spotify.SpotifyTokenStore
 import com.deskhub.app.data.weather.GeocodingApi
 import com.deskhub.app.data.weather.WeatherApi
 import com.deskhub.app.data.weather.WeatherRepositoryImpl
 import com.deskhub.app.domain.repository.EventRepository
 import com.deskhub.app.domain.repository.NoteRepository
 import com.deskhub.app.domain.repository.TaskRepository
+import com.deskhub.app.domain.spotify.SpotifyRepository
 import com.deskhub.app.domain.weather.WeatherRepository
 import kotlinx.serialization.json.Json
 import okhttp3.MediaType.Companion.toMediaType
+import okhttp3.OkHttpClient
 import retrofit2.Retrofit
 import retrofit2.converter.kotlinx.serialization.asConverterFactory
 
@@ -59,4 +70,40 @@ class ServiceLocator(context: Context) {
 
     val weatherRepository: WeatherRepository =
         WeatherRepositoryImpl(weatherApi, geocodingApi, database.weatherDao(), json)
+
+    // Spotify. Dois Retrofit: o de auth (accounts.spotify.com) nao leva
+    // interceptor, para o refresh nao recair sobre si mesmo; o da Web API leva
+    // o Bearer, o refresh reativo (401) e o respeito ao rate limit (429).
+    private val spotifyAuthApi: SpotifyAuthApi = Retrofit.Builder()
+        .baseUrl(SpotifyAuthApi.BASE_URL)
+        .addConverterFactory(jsonConverter)
+        .build()
+        .create(SpotifyAuthApi::class.java)
+
+    private val spotifyTokenStore = SpotifyTokenStore(context)
+
+    private val spotifyTokenManager =
+        SpotifyTokenManager(spotifyTokenStore, spotifyAuthApi, BuildConfig.SPOTIFY_CLIENT_ID)
+
+    private val spotifyOkHttp: OkHttpClient = OkHttpClient.Builder()
+        .addInterceptor(SpotifyAuthInterceptor(spotifyTokenManager))
+        .addInterceptor(SpotifyRateLimitInterceptor())
+        .authenticator(SpotifyTokenAuthenticator(spotifyTokenManager))
+        .build()
+
+    private val spotifyApi: SpotifyApi = Retrofit.Builder()
+        .baseUrl(SpotifyApi.BASE_URL)
+        .client(spotifyOkHttp)
+        .addConverterFactory(jsonConverter)
+        .build()
+        .create(SpotifyApi::class.java)
+
+    val spotifyRepository: SpotifyRepository = SpotifyRepositoryImpl(
+        api = spotifyApi,
+        authApi = spotifyAuthApi,
+        tokenManager = spotifyTokenManager,
+        storage = spotifyTokenStore,
+        clientId = BuildConfig.SPOTIFY_CLIENT_ID,
+        redirectUri = BuildConfig.SPOTIFY_REDIRECT_URI,
+    )
 }

@@ -21,6 +21,10 @@ kotlinxSerialization = "1.7.3"
 
 # UI
 lottie = "6.6.0"
+coil = "2.7.0"
+
+# Spotify: armazenamento seguro de tokens
+securityCrypto = "1.1.0-alpha06"
 
 # Google (autorizacao de escopos do Calendar via Google Identity Services)
 playServicesAuth = "21.3.0"
@@ -60,6 +64,12 @@ lottie-compose = { group = "com.airbnb.android", name = "lottie-compose", versio
 
 # Autorizacao on-device de escopos do Google (AuthorizationClient)
 play-services-auth = { group = "com.google.android.gms", name = "play-services-auth", version.ref = "playServicesAuth" }
+
+# Carregamento da capa do album (aba Spotify)
+coil-compose = { group = "io.coil-kt", name = "coil-compose", version.ref = "coil" }
+
+# Tokens do Spotify cifrados em repouso (Android Keystore)
+androidx-security-crypto = { group = "androidx.security", name = "security-crypto", version.ref = "securityCrypto" }
 
 junit = { group = "junit", name = "junit", version.ref = "junit" }
 
