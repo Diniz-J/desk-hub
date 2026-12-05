@@ -5,6 +5,7 @@ import com.deskhub.app.domain.weather.WeatherCondition
 import kotlinx.coroutines.runBlocking
 import kotlinx.serialization.json.Json
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
@@ -49,61 +50,85 @@ class WeatherPayloadToleranceTest {
     }
 
     /**
-     * QA-05 — Tolerância a nulos é inconsistente entre os arrays.
+     * QA-05 — A tolerância a nulos era inconsistente entre os arrays.
      *
-     * `precipitation_probability` e `uv_index_max` são `List<Int?>` / `List<Double?>`,
-     * mas `temperature_2m` é `List<Double>` e `weather_code` é `List<Int>`
-     * (ForecastDto.kt:34-37 e 43). Um único `null` vindo do provedor nesses dois
-     * campos estoura a desserialização, o `Result` vira failure e a tela inteira
-     * cai para "Weather unavailable" — mesmo com 167 das 168 horas íntegras.
-     * O comentário em WeatherRepositoryImpl.kt:105-106 afirma que o mapeamento
-     * tolera "valores nulos que a API pode devolver", o que só vale metade.
+     * `precipitation_probability` e `uv_index_max` eram `List<Int?>` /
+     * `List<Double?>`, mas `temperature_2m` era `List<Double>` e `weather_code`
+     * era `List<Int>`. Um único `null` vindo do provedor nesses dois campos
+     * estourava a desserialização, o `Result` virava failure e a tela inteira
+     * caía para "Weather unavailable" — mesmo com 167 das 168 horas íntegras.
      *
-     * Esperado: `List<Double?>` / `List<Int?>` nos quatro arrays, aproveitando o
-     * `getOrNull(i) ?: default` que o mapeamento já aplica.
+     * Corrigido: os quatro arrays aceitam nulo por posição, e o mapeamento
+     * descarta só as posições sem dado essencial.
      */
     @Test
-    fun `QA-05 nulo em temperature_2m quebra a desserializacao inteira`() {
-        val failure = runCatching {
-            json.decodeFromString<ForecastDto>(hourlyBody("null", "10", "0"))
-        }
-        assertTrue("comportamento atual: estoura", failure.isFailure)
+    fun `QA-05 nulo em temperature_2m e tolerado`() {
+        val dto = json.decodeFromString<ForecastDto>(hourlyBody("null", "10", "0"))
+        assertEquals(1, dto.hourly!!.time.size)
+        assertNull(dto.hourly!!.temperature[0])
     }
 
     @Test
-    fun `QA-05b nulo em weather_code quebra a desserializacao inteira`() {
-        val failure = runCatching {
-            json.decodeFromString<ForecastDto>(hourlyBody("20.0", "10", "null"))
-        }
-        assertTrue("comportamento atual: estoura", failure.isFailure)
+    fun `QA-05b nulo em weather_code e tolerado`() {
+        val dto = json.decodeFromString<ForecastDto>(hourlyBody("20.0", "10", "null"))
+        assertNull(dto.hourly!!.weatherCode[0])
     }
 
     @Test
-    fun `QA-05c nulo em temperature_2m_max quebra a desserializacao inteira`() {
+    fun `QA-05c nulo em temperature_2m_max e tolerado`() {
         val body = """
             {"latitude":1.0,"longitude":2.0,
              "daily":{"time":["2026-12-04"],"weather_code":[0],
                       "temperature_2m_max":[null],"temperature_2m_min":[20.0],
                       "precipitation_probability_max":[10],"uv_index_max":[8.0]}}
         """.trimIndent()
-        assertTrue(runCatching { json.decodeFromString<ForecastDto>(body) }.isFailure)
+
+        val dto = json.decodeFromString<ForecastDto>(body)
+
+        assertNull(dto.daily!!.temperatureMax[0])
+    }
+
+    @Test
+    fun `QA-05d uma hora nula nao derruba as outras 167`() = runBlocking {
+        val payload = fullWeekPayload().replace(
+            "\"temperature_2m\":[20.0,", "\"temperature_2m\":[null,",
+        )
+        val api = RecordingWeatherApi(json.decodeFromString<ForecastDto>(payload))
+
+        val weather = repositoryWith(api, dao = InMemoryWeatherDao())
+            .getWeather(QA_LOCATION).getOrThrow()
+
+        assertEquals("a hora sem temperatura sai; as demais ficam", 167, weather.hourly.size)
+    }
+
+    @Test
+    fun `QA-05e array de valores ausente nao derruba o bloco`() {
+        val body = """
+            {"latitude":1.0,"longitude":2.0,
+             "hourly":{"time":["2026-12-04T15:00"],"temperature_2m":[20.0]}}
+        """.trimIndent()
+
+        val dto = json.decodeFromString<ForecastDto>(body)
+
+        assertTrue(dto.hourly!!.weatherCode.isEmpty())
+        assertTrue(dto.hourly!!.precipitationProbability.isEmpty())
     }
 
     // --- Arrays de tamanhos diferentes ---------------------------------------
 
     /**
-     * QA-06 — Arrays desalinhados produzem dados fabricados, não lacunas.
+     * QA-06 — Arrays desalinhados produziam dados fabricados, não lacunas.
      *
-     * `HourlyDto.toDomain` itera `time.indices` e usa `getOrNull(i) ?: 0.0`
-     * (WeatherRepositoryImpl.kt:130-138). Com `time` maior que os demais, as
-     * posições que faltam viram 0.0 °C / UNKNOWN e vão para a UI exatamente como
-     * se fossem medições reais: a faixa de horas mostra "0°" num dia de 30 °C.
+     * `HourlyDto.toDomain` iterava `time.indices` e usava `getOrNull(i) ?: 0.0`.
+     * Com `time` maior que os demais, as posições que faltavam viravam 0.0 °C /
+     * UNKNOWN e iam para a UI exatamente como se fossem medições reais: a faixa
+     * de horas mostrava "0°" num dia de 30 °C.
      *
-     * Esperado: descartar os índices sem dado (ou limitar ao menor array), em vez
-     * de preencher com zero.
+     * Corrigido: posições sem carimbo de tempo ou sem temperatura são
+     * descartadas.
      */
     @Test
-    fun `QA-06 time maior que os outros arrays fabrica horas a zero grau`() = runBlocking {
+    fun `QA-06 time maior que os outros arrays descarta as horas sem dado`() = runBlocking {
         val body = """
             {"latitude":1.0,"longitude":2.0,
              "current":{"time":"2026-12-04T15:00","temperature_2m":30.0,
@@ -119,17 +144,14 @@ class WeatherPayloadToleranceTest {
         val weather = repositoryWith(api, dao = InMemoryWeatherDao())
             .getWeather(QA_LOCATION).getOrThrow()
 
-        assertEquals("comportamento atual: 3 entradas, 2 delas inventadas", 3, weather.hourly.size)
+        assertEquals("so a hora com dado real sobrevive", 1, weather.hourly.size)
         assertEquals(30.5, weather.hourly[0].temperature, 0.0)
         assertEquals(WeatherCondition.RAIN, weather.hourly[0].condition)
-        assertEquals(0.0, weather.hourly[1].temperature, 0.0)
-        assertEquals(WeatherCondition.UNKNOWN, weather.hourly[1].condition)
-        assertEquals(0.0, weather.hourly[2].temperature, 0.0)
-        // Esperado após a correção: weather.hourly.size == 1
+        assertTrue("nenhuma hora inventada a 0 grau", weather.hourly.none { it.temperature == 0.0 })
     }
 
     @Test
-    fun `QA-06b time menor que os outros arrays descarta dados silenciosamente`() = runBlocking {
+    fun `QA-06b time menor que os outros arrays descarta o excedente`() = runBlocking {
         val body = """
             {"latitude":1.0,"longitude":2.0,
              "current":{"time":"2026-12-04T15:00","temperature_2m":30.0,
@@ -146,6 +168,51 @@ class WeatherPayloadToleranceTest {
             .getWeather(QA_LOCATION).getOrThrow()
 
         assertEquals(1, weather.hourly.size)
+    }
+
+    @Test
+    fun `QA-06c dia sem temperatura maxima ou minima e descartado`() = runBlocking {
+        val body = """
+            {"latitude":1.0,"longitude":2.0,
+             "current":{"time":"2026-12-04T15:00","temperature_2m":30.0,
+                        "relative_humidity_2m":50,"apparent_temperature":31.0,"is_day":1,
+                        "precipitation":0.0,"weather_code":0,"wind_speed_10m":5.0},
+             "daily":{"time":["2026-12-04","2026-12-05","2026-12-06"],
+                      "weather_code":[0,1,2],
+                      "temperature_2m_max":[30.0,null,28.0],
+                      "temperature_2m_min":[20.0,21.0,null],
+                      "precipitation_probability_max":[0,10,20],
+                      "uv_index_max":[8.0,7.0,6.0]}}
+        """.trimIndent()
+        val api = RecordingWeatherApi(json.decodeFromString<ForecastDto>(body))
+
+        val weather = repositoryWith(api, dao = InMemoryWeatherDao())
+            .getWeather(QA_LOCATION).getOrThrow()
+
+        assertEquals(1, weather.daily.size)
+        assertEquals(java.time.LocalDate.of(2026, 12, 4), weather.daily[0].date)
+    }
+
+    @Test
+    fun `QA-06d carimbo de tempo malformado derruba apenas a propria posicao`() = runBlocking {
+        val body = """
+            {"latitude":1.0,"longitude":2.0,
+             "current":{"time":"2026-12-04T15:00","temperature_2m":30.0,
+                        "relative_humidity_2m":50,"apparent_temperature":31.0,"is_day":1,
+                        "precipitation":0.0,"weather_code":0,"wind_speed_10m":5.0},
+             "hourly":{"time":["2026-12-04T15:00","nao-e-data","2026-12-04T17:00"],
+                       "temperature_2m":[30.5,31.0,31.5],
+                       "precipitation_probability":[10,20,30],
+                       "weather_code":[61,61,61]}}
+        """.trimIndent()
+        val api = RecordingWeatherApi(json.decodeFromString<ForecastDto>(body))
+
+        val weather = repositoryWith(api, dao = InMemoryWeatherDao())
+            .getWeather(QA_LOCATION).getOrThrow()
+
+        assertEquals(2, weather.hourly.size)
+        assertEquals(30.5, weather.hourly[0].temperature, 0.0)
+        assertEquals(31.5, weather.hourly[1].temperature, 0.0)
     }
 
     // --- Payload completo ----------------------------------------------------

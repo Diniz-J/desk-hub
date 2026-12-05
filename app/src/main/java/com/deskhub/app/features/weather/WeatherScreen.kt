@@ -18,6 +18,8 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.semantics.clearAndSetSemantics
+import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -27,6 +29,8 @@ import com.deskhub.app.di.ServiceLocator
 import com.deskhub.app.domain.weather.DailyForecast
 import com.deskhub.app.domain.weather.HourlyForecast
 import com.deskhub.app.domain.weather.Weather
+import com.deskhub.app.domain.weather.localNow
+import java.time.LocalDate
 import java.time.LocalDateTime
 import java.time.ZoneId
 import java.time.format.DateTimeFormatter
@@ -42,14 +46,22 @@ fun WeatherScreen(serviceLocator: ServiceLocator, modifier: Modifier = Modifier)
     WeatherContent(state = state, modifier = modifier)
 }
 
+/**
+ * [now] e o relogio contra o qual a faixa "Next hours" e filtrada. Precisa estar
+ * no mesmo fuso dos carimbos de `hourly`, que a API devolve na hora local da
+ * cidade prevista (timezone=auto) - e nao no do aparelho. Quando nao informado,
+ * sai de [localNow], que usa o offset que veio na resposta. O teste de snapshot
+ * passa um valor fixo.
+ */
 @Composable
 fun WeatherContent(
     state: WeatherScreenState,
     modifier: Modifier = Modifier,
-    now: LocalDateTime = LocalDateTime.now(),
+    now: LocalDateTime? = null,
 ) {
     when (state) {
-        is WeatherScreenState.Available -> WeatherDetail(state.weather, now, modifier)
+        is WeatherScreenState.Available ->
+            WeatherDetail(state.weather, now ?: state.weather.localNow(), modifier)
         WeatherScreenState.NoLocation -> CenteredHint("Set a city in Settings", modifier)
         WeatherScreenState.Unavailable -> CenteredHint("Weather unavailable", modifier)
         WeatherScreenState.Loading -> CenteredHint("Loading weather...", modifier)
@@ -114,8 +126,10 @@ private fun WeatherDetail(weather: Weather, now: LocalDateTime, modifier: Modifi
         }
 
         if (days.isNotEmpty()) {
-            SectionLabel("Next days")
-            days.forEach { DayRow(it) }
+            // A API devolve hoje como primeiro dia, entao o rotulo nao pode ser
+            // "Next days" - a primeira linha e o dia corrente.
+            SectionLabel("Forecast")
+            days.forEach { DayRow(it, today = now.toLocalDate()) }
         }
     }
 }
@@ -125,7 +139,23 @@ private fun HourCell(item: HourlyForecast) {
     val colors = DeskHubTheme.colors
     val typography = DeskHubTheme.typography
     val spacing = DeskHubTheme.spacing
-    Column(horizontalAlignment = Alignment.CenterHorizontally) {
+    // A condicao so existia no Lottie, que nao carrega descricao: um leitor de
+    // tela anunciava "15h, 23 graus" sem dizer o tempo. Agrupa a celula em um
+    // unico no com a frase inteira.
+    val description = buildString {
+        append(item.time.format(HOUR_FORMAT))
+        append(", ")
+        append(item.condition.displayLabel())
+        append(", ")
+        append("${item.temperature.roundToInt()}°")
+        if (item.precipitationProbability > 0) {
+            append(", ${item.precipitationProbability}% precipitation")
+        }
+    }
+    Column(
+        horizontalAlignment = Alignment.CenterHorizontally,
+        modifier = Modifier.clearAndSetSemantics { contentDescription = description },
+    ) {
         Text(item.time.format(HOUR_FORMAT), style = typography.label, color = colors.textMuted)
         Spacer(Modifier.height(spacing.xs))
         WeatherIcon(
@@ -142,18 +172,30 @@ private fun HourCell(item: HourlyForecast) {
 }
 
 @Composable
-private fun DayRow(item: DailyForecast) {
+private fun DayRow(item: DailyForecast, today: LocalDate) {
     val colors = DeskHubTheme.colors
     val typography = DeskHubTheme.typography
     val spacing = DeskHubTheme.spacing
+    val dayLabel = if (item.date == today) "Today" else item.date.format(DAY_FORMAT)
+    val description = buildString {
+        append(dayLabel)
+        append(", ")
+        append(item.condition.displayLabel())
+        append(", ")
+        append("${item.temperatureMax.roundToInt()}° high, ${item.temperatureMin.roundToInt()}° low")
+        if (item.precipitationProbabilityMax > 0) {
+            append(", ${item.precipitationProbabilityMax}% precipitation")
+        }
+    }
     Row(
         verticalAlignment = Alignment.CenterVertically,
         modifier = Modifier
             .fillMaxWidth()
-            .padding(vertical = spacing.xs),
+            .padding(vertical = spacing.xs)
+            .clearAndSetSemantics { contentDescription = description },
     ) {
         Text(
-            text = item.date.format(DAY_FORMAT),
+            text = dayLabel,
             style = typography.body,
             color = colors.textPrimary,
             modifier = Modifier.width(64.dp),

@@ -1,26 +1,31 @@
 package com.deskhub.app.features.weather
 
+import com.deskhub.app.domain.weather.CurrentWeather
 import com.deskhub.app.domain.weather.HourlyForecast
+import com.deskhub.app.domain.weather.Weather
 import com.deskhub.app.domain.weather.WeatherCondition
+import com.deskhub.app.domain.weather.WeatherLocation
+import com.deskhub.app.domain.weather.localNow
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test
+import java.time.Instant
 import java.time.LocalDateTime
+import java.time.ZoneId
 
 /**
- * A faixa "Next hours" é montada em WeatherScreen.kt:65 com
- * `weather.hourly.filter { it.time.isAfter(now) }.take(HOURLY_COUNT)`, onde
- * `now` chega como `LocalDateTime.now()` — o relógio do **dispositivo**.
+ * A faixa "Next hours" e montada em WeatherScreen.kt com
+ * `weather.hourly.filter { it.time.isAfter(now) }.take(HOURLY_COUNT)`.
  *
- * Como [com.deskhub.app.data.weather.WeatherApi] pede `timezone=auto`, os
- * carimbos de `hourly`/`daily` vêm no fuso da **cidade escolhida**, sem offset,
- * e são desserializados como `LocalDateTime` ingênuos. Enquanto a cidade está no
- * mesmo fuso do tablet os dois coincidem; em fusos diferentes a comparação passa
- * a confrontar grandezas distintas.
+ * [hourlyWindow] replica essa expressao para poder exercita-la sem subir o
+ * Compose. Se a expressao na tela mudar, esta copia precisa acompanhar.
  *
- * [hourlyWindow] replica a expressão da tela para poder exercitá-la sem subir o
- * Compose. Se WeatherScreen.kt:65 mudar, esta cópia precisa acompanhar.
+ * QA-07 — `now` chegava como `LocalDateTime.now()`, o relogio do *aparelho*,
+ * enquanto os carimbos de `hourly` vem na hora local da cidade prevista
+ * (`timezone=auto`). Em fusos diferentes a comparacao confrontava grandezas
+ * distintas. Corrigido: a tela passa a usar `Weather.localNow()`, que aplica o
+ * `utc_offset_seconds` da resposta.
  */
 class HourlyWindowTest {
 
@@ -40,8 +45,23 @@ class HourlyWindowTest {
             )
         }
 
+    private fun weatherAt(
+        hourlyStart: LocalDateTime,
+        utcOffsetSeconds: Int?,
+        hours: Int = 48,
+    ) = Weather(
+        location = WeatherLocation("Elsewhere", null, null, 0.0, 0.0),
+        current = CurrentWeather(20.0, 20.0, 50, 0.0, 5.0, true, WeatherCondition.PARTLY_CLOUDY),
+        hourly = dayOfHours(hourlyStart, hours),
+        daily = emptyList(),
+        observedAt = Instant.parse("2026-12-04T17:00:00Z"),
+        utcOffsetSeconds = utcOffsetSeconds,
+    )
+
+    // --- Comportamento geral da janela --------------------------------------
+
     @Test
-    fun `mesmo fuso a faixa comeca na proxima hora cheia`() {
+    fun `a faixa comeca na proxima hora cheia`() {
         val now = LocalDateTime.of(2026, 12, 4, 14, 30)
         val hourly = dayOfHours(LocalDateTime.of(2026, 12, 4, 0, 0))
 
@@ -57,9 +77,7 @@ class HourlyWindowTest {
         val now = LocalDateTime.of(2026, 12, 4, 14, 0)
         val hourly = dayOfHours(LocalDateTime.of(2026, 12, 4, 0, 0))
 
-        val window = hourlyWindow(hourly, now)
-
-        assertEquals(LocalDateTime.of(2026, 12, 4, 15, 0), window.first().time)
+        assertEquals(LocalDateTime.of(2026, 12, 4, 15, 0), hourlyWindow(hourly, now).first().time)
     }
 
     @Test
@@ -70,79 +88,91 @@ class HourlyWindowTest {
         assertTrue(hourlyWindow(hourly, now).isEmpty())
     }
 
-    /**
-     * QA-07 — Com `timezone=auto`, a faixa de horas é filtrada contra o relógio
-     * do tablet, não o da cidade.
-     *
-     * Cidade 12 h à frente do dispositivo (ex.: tablet em São Paulo, cidade
-     * escolhida Tóquio): a cidade já está às 02:00 do dia seguinte, mas o filtro
-     * usa as 14:00 locais do tablet. Todas as horas da cidade são posteriores a
-     * esse instante, então a faixa começa corretamente — por coincidência.
-     *
-     * No sentido inverso (cidade 12 h atrás) o defeito aparece: a cidade está às
-     * 02:00, as próximas horas dela são 03:00, 04:00..., mas o filtro descarta
-     * tudo até as 14:00 do tablet. A faixa pula 12 horas de previsão válida e
-     * abre às 15:00 — a tela afirma "Next hours" mostrando um intervalo que, na
-     * cidade, só começa de tarde.
-     *
-     * Esperado: comparar no mesmo fuso — pedir `timezone=UTC` e converter com o
-     * `ZoneId` da cidade, ou derivar o "agora" da cidade a partir do
-     * `utc_offset_seconds` que a resposta já traz.
-     */
-    @Test
-    fun `QA-07 cidade 12h atras do dispositivo perde meio dia de previsao`() {
-        val deviceNow = LocalDateTime.of(2026, 12, 4, 14, 0)   // 14:00 no tablet
-        val cityNow = LocalDateTime.of(2026, 12, 4, 2, 0)      // mesmo instante, cidade 12h atras
-        val hourly = dayOfHours(cityNow)
-
-        val window = hourlyWindow(hourly, deviceNow)
-
-        // Correto seria abrir em 03:00 (a hora seguinte na cidade).
-        assertEquals(
-            "comportamento atual: a faixa abre as 15h da cidade",
-            LocalDateTime.of(2026, 12, 4, 15, 0),
-            window.first().time,
-        )
-        assertNotEquals(
-            "a primeira hora deveria ser a seguinte no fuso da cidade",
-            LocalDateTime.of(2026, 12, 4, 3, 0),
-            window.first().time,
-        )
-        val discarded = hourly.count { !it.time.isAfter(deviceNow) }
-        assertEquals("comportamento atual: 13 horas validas descartadas", 13, discarded)
-    }
-
-    /**
-     * QA-07b — No sentido oposto, uma cidade à frente do dispositivo mantém na
-     * faixa horas que, no fuso dela, já passaram.
-     */
-    @Test
-    fun `QA-07b cidade 12h a frente mostra horas que ja passaram na cidade`() {
-        val deviceNow = LocalDateTime.of(2026, 12, 4, 14, 0)
-        // A cidade começou o dia há muito: a previsão dela cobre 00:00 em diante
-        // do mesmo dia-calendário, e às 14:00 do tablet já são 02:00 do dia 5 lá.
-        val cityHourly = dayOfHours(LocalDateTime.of(2026, 12, 4, 18, 0))
-        val cityNow = LocalDateTime.of(2026, 12, 5, 2, 0)
-
-        val window = hourlyWindow(cityHourly, deviceNow)
-
-        // A faixa abre as 18:00 do dia 4 e vai ate as 05:00 do dia 5; na cidade
-        // ja sao 02:00 do dia 5, logo 18h..02h (9 entradas) sao passado.
-        val alreadyElapsedInCity = window.count { !it.time.isAfter(cityNow) }
-        assertEquals(
-            "comportamento atual: horas ja vencidas na cidade seguem na faixa",
-            9,
-            alreadyElapsedInCity,
-        )
-        assertEquals(LocalDateTime.of(2026, 12, 4, 18, 0), window.first().time)
-    }
-
     @Test
     fun `a faixa nunca excede HOURLY_COUNT mesmo com 168 horas disponiveis`() {
         val now = LocalDateTime.of(2026, 12, 4, 0, 0)
         val hourly = dayOfHours(LocalDateTime.of(2026, 12, 4, 1, 0), count = 168)
 
         assertEquals(HOURLY_COUNT, hourlyWindow(hourly, now).size)
+    }
+
+    // --- QA-07 ---------------------------------------------------------------
+
+    @Test
+    fun `QA-07 cidade 12h atras do aparelho abre a faixa na hora certa dela`() {
+        val instant = Instant.parse("2026-12-04T17:00:00Z")
+        // Cidade em UTC-15 nao existe; usa-se UTC-11 (Pacifico) contra um
+        // aparelho em UTC+1, ou seja 12h de diferenca.
+        val weather = weatherAt(
+            hourlyStart = LocalDateTime.of(2026, 12, 4, 6, 0),  // hora local da cidade
+            utcOffsetSeconds = -11 * 3600,
+        )
+        val cityNow = weather.localNow(instant)                  // 06:00 na cidade
+        val deviceNow = LocalDateTime.ofInstant(instant, ZoneId.of("Europe/Paris")) // 18:00
+
+        val fixed = hourlyWindow(weather.hourly, cityNow)
+        val buggy = hourlyWindow(weather.hourly, deviceNow)
+
+        assertEquals(LocalDateTime.of(2026, 12, 4, 6, 0), cityNow)
+        assertEquals("a faixa abre na hora seguinte da cidade", LocalDateTime.of(2026, 12, 4, 7, 0), fixed.first().time)
+        assertEquals("o comportamento antigo pulava meio dia", LocalDateTime.of(2026, 12, 4, 19, 0), buggy.first().time)
+        assertNotEquals(fixed.first().time, buggy.first().time)
+    }
+
+    @Test
+    fun `QA-07b cidade a frente do aparelho nao mostra horas ja vencidas`() {
+        val instant = Instant.parse("2026-12-04T17:00:00Z")
+        val weather = weatherAt(
+            hourlyStart = LocalDateTime.of(2026, 12, 4, 18, 0),  // hora local da cidade
+            utcOffsetSeconds = 9 * 3600,                          // Tóquio
+        )
+        val cityNow = weather.localNow(instant)                   // 02:00 do dia 5
+        val deviceNow = LocalDateTime.ofInstant(instant, ZoneId.of("America/Sao_Paulo")) // 14:00 do dia 4
+
+        val fixed = hourlyWindow(weather.hourly, cityNow)
+        val buggy = hourlyWindow(weather.hourly, deviceNow)
+
+        assertEquals(LocalDateTime.of(2026, 12, 5, 2, 0), cityNow)
+        assertTrue(
+            "nenhuma hora da faixa pode estar no passado da cidade",
+            fixed.all { it.time.isAfter(cityNow) },
+        )
+        assertEquals(
+            "o comportamento antigo mantinha 9 horas ja vencidas",
+            9,
+            buggy.count { !it.time.isAfter(cityNow) },
+        )
+    }
+
+    @Test
+    fun `QA-07c sem offset na resposta a faixa usa o fuso do aparelho`() {
+        val instant = Instant.parse("2026-12-04T17:00:00Z")
+        val deviceNow = LocalDateTime.ofInstant(instant, ZoneId.systemDefault())
+        val weather = weatherAt(
+            hourlyStart = deviceNow.withMinute(0).minusHours(2),
+            utcOffsetSeconds = null,
+        )
+
+        val window = hourlyWindow(weather.hourly, weather.localNow(instant))
+
+        assertTrue(window.all { it.time.isAfter(deviceNow) })
+    }
+
+    @Test
+    fun `QA-07d cidade no mesmo fuso do aparelho continua funcionando igual`() {
+        val instant = Instant.parse("2026-12-04T17:00:00Z")
+        val zone = ZoneId.systemDefault()
+        val offset = zone.rules.getOffset(instant).totalSeconds
+        val deviceNow = LocalDateTime.ofInstant(instant, zone)
+        val weather = weatherAt(
+            hourlyStart = deviceNow.withMinute(0).withSecond(0).withNano(0),
+            utcOffsetSeconds = offset,
+        )
+
+        val fromCity = hourlyWindow(weather.hourly, weather.localNow(instant))
+        val fromDevice = hourlyWindow(weather.hourly, deviceNow)
+
+        assertEquals(fromDevice.map { it.time }, fromCity.map { it.time })
     }
 
     private companion object {

@@ -18,12 +18,19 @@ import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 
-/** Estado da secao de localizacao do clima em Settings. */
+/**
+ * Estado da secao de localizacao do clima em Settings.
+ *
+ * [failed] separa "a busca nao conseguiu rodar" de "a busca nao achou nada":
+ * antes os dois caiam em `results` vazio, e quem estivesse sem rede via a lista
+ * simplesmente nao aparecer, sem nenhuma explicacao.
+ */
 data class WeatherLocationUiState(
     val query: String = "",
     val results: List<WeatherLocation> = emptyList(),
     val selected: WeatherLocation? = null,
     val searching: Boolean = false,
+    val failed: Boolean = false,
 )
 
 class SettingsViewModel(
@@ -55,21 +62,35 @@ class SettingsViewModel(
         _weatherLocation.update { it.copy(query = query) }
         searchJob?.cancel()
         if (query.isBlank()) {
-            _weatherLocation.update { it.copy(results = emptyList(), searching = false) }
+            _weatherLocation.update {
+                it.copy(results = emptyList(), searching = false, failed = false)
+            }
             return
         }
         searchJob = viewModelScope.launch {
             delay(SEARCH_DEBOUNCE_MS)
-            _weatherLocation.update { it.copy(searching = true) }
-            val results = weatherRepository.searchLocations(query.trim()).getOrDefault(emptyList())
-            _weatherLocation.update { it.copy(searching = false, results = results) }
+            _weatherLocation.update { it.copy(searching = true, failed = false) }
+            weatherRepository.searchLocations(query.trim()).fold(
+                onSuccess = { found ->
+                    _weatherLocation.update {
+                        it.copy(searching = false, results = found, failed = false)
+                    }
+                },
+                onFailure = { _ ->
+                    _weatherLocation.update {
+                        it.copy(searching = false, results = emptyList(), failed = true)
+                    }
+                },
+            )
         }
     }
 
     fun selectLocation(location: WeatherLocation) {
         viewModelScope.launch {
             weatherRepository.setSelectedLocation(location)
-            _weatherLocation.update { it.copy(selected = location, query = "", results = emptyList()) }
+            _weatherLocation.update {
+                it.copy(selected = location, query = "", results = emptyList(), failed = false)
+            }
         }
     }
 

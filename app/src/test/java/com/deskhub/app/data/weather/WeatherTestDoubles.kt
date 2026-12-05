@@ -8,6 +8,8 @@ import com.deskhub.app.data.weather.local.SelectedLocationEntity
 import com.deskhub.app.data.weather.local.WeatherCacheEntity
 import com.deskhub.app.data.weather.local.WeatherDao
 import com.deskhub.app.domain.weather.WeatherLocation
+import kotlinx.coroutines.CoroutineDispatcher
+import kotlinx.coroutines.Dispatchers
 import kotlinx.serialization.encodeToString
 import kotlinx.serialization.json.Json
 import java.io.IOException
@@ -132,9 +134,16 @@ internal class InMemoryWeatherDao(
     var cacheWrites = 0
         private set
 
+    /** Thread em que o repositorio tocou o banco, para checar o dispatcher. */
+    var lastThreadName: String? = null
+        private set
+
     override suspend fun getSelectedLocation(): SelectedLocationEntity? = selected
     override suspend fun upsertSelectedLocation(entity: SelectedLocationEntity) { selected = entity }
-    override suspend fun getCache(): WeatherCacheEntity? = cache
+    override suspend fun getCache(): WeatherCacheEntity? {
+        lastThreadName = Thread.currentThread().name
+        return cache
+    }
     override suspend fun upsertCache(entity: WeatherCacheEntity) {
         cache = entity
         cacheWrites++
@@ -145,4 +154,15 @@ internal fun repositoryWith(
     api: WeatherApi,
     geocoding: GeocodingApi = RecordingGeocodingApi(),
     dao: WeatherDao,
-): WeatherRepositoryImpl = WeatherRepositoryImpl(api, geocoding, dao, qaJson)
+    dispatcher: CoroutineDispatcher = Dispatchers.Unconfined,
+    currentTimeMillis: () -> Long = System::currentTimeMillis,
+): WeatherRepositoryImpl =
+    WeatherRepositoryImpl(api, geocoding, dao, qaJson, dispatcher, currentTimeMillis)
+
+/**
+ * Relogio parado, para exercitar a fronteira de expiracao do cache sem corrida
+ * com o tempo de execucao do proprio teste.
+ */
+internal class FixedClock(var nowMs: Long = 1_800_000_000_000L) : () -> Long {
+    override fun invoke(): Long = nowMs
+}

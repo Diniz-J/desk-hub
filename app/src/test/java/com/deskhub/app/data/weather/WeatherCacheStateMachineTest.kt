@@ -3,6 +3,7 @@ package com.deskhub.app.data.weather
 import com.deskhub.app.data.weather.dto.GeocodingResultDto
 import com.deskhub.app.domain.weather.WeatherLocation
 import kotlinx.coroutines.runBlocking
+import kotlinx.serialization.encodeToString
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
@@ -24,13 +25,24 @@ class WeatherCacheStateMachineTest {
     private val refresh = WeatherRepositoryImpl.REFRESH_INTERVAL_MS
 
     // --- Fronteira de expiração ---------------------------------------------
+    //
+    // Exercitada com relógio fixo: com o relógio real, uma margem de 1 ms não
+    // sobrevive ao tempo de execução do próprio teste.
 
     @Test
     fun `cache com 1ms a menos que o intervalo ainda e servido sem rede`() = runBlocking {
+        val clock = FixedClock()
         val api = RecordingWeatherApi(qaForecast(20.0))
-        val dao = InMemoryWeatherDao(cache = qaCache(temperature = 15.0, ageMs = refresh - 1))
+        val dao = InMemoryWeatherDao(
+            cache = qaRawCache(
+                forecastJson = qaJson.encodeToString(qaForecast(15.0)),
+                ageMs = 0,
+                observedAtEpochMs = clock.nowMs - (refresh - 1),
+            ),
+        )
 
-        val result = repositoryWith(api, dao = dao).getWeather(QA_LOCATION)
+        val result = repositoryWith(api, dao = dao, currentTimeMillis = clock)
+            .getWeather(QA_LOCATION)
 
         assertEquals(15.0, result.getOrThrow().current.temperature, 0.0)
         assertEquals("cache ainda fresco nao deve ir a rede", 0, api.callCount)
@@ -38,13 +50,36 @@ class WeatherCacheStateMachineTest {
 
     @Test
     fun `cache com exatamente o intervalo de idade ja e considerado velho`() = runBlocking {
+        val clock = FixedClock()
         val api = RecordingWeatherApi(qaForecast(20.0))
-        val dao = InMemoryWeatherDao(cache = qaCache(temperature = 15.0, ageMs = refresh))
+        val dao = InMemoryWeatherDao(
+            cache = qaRawCache(
+                forecastJson = qaJson.encodeToString(qaForecast(15.0)),
+                ageMs = 0,
+                observedAtEpochMs = clock.nowMs - refresh,
+            ),
+        )
 
-        val result = repositoryWith(api, dao = dao).getWeather(QA_LOCATION)
+        val result = repositoryWith(api, dao = dao, currentTimeMillis = clock)
+            .getWeather(QA_LOCATION)
 
         assertEquals(20.0, result.getOrThrow().current.temperature, 0.0)
         assertEquals(1, api.callCount)
+    }
+
+    @Test
+    fun `cache gravado na rede nasce com o instante da coleta`() = runBlocking {
+        val clock = FixedClock()
+        val dao = InMemoryWeatherDao()
+
+        val weather = repositoryWith(
+            RecordingWeatherApi(qaForecast(20.0)),
+            dao = dao,
+            currentTimeMillis = clock,
+        ).getWeather(QA_LOCATION).getOrThrow()
+
+        assertEquals(clock.nowMs, dao.cache!!.observedAtEpochMs)
+        assertEquals(clock.nowMs, weather.observedAt.toEpochMilli())
     }
 
     // --- forceRefresh --------------------------------------------------------
