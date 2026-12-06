@@ -24,8 +24,12 @@ import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Switch
 import androidx.compose.material3.SwitchDefaults
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.IntentSenderRequest
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -37,6 +41,7 @@ import com.deskhub.app.core.datastore.ThemeMode
 import com.deskhub.app.core.datastore.UserPreferences
 import com.deskhub.app.core.design.DeskHubTheme
 import com.deskhub.app.di.ServiceLocator
+import com.deskhub.app.domain.calendar.CalendarConnection
 import com.deskhub.app.domain.weather.WeatherLocation
 
 @Composable
@@ -45,17 +50,39 @@ fun SettingsScreen(serviceLocator: ServiceLocator, modifier: Modifier = Modifier
         factory = SettingsViewModel.Factory(
             serviceLocator.preferencesRepository,
             serviceLocator.weatherRepository,
+            serviceLocator.calendarAuthClient,
+            serviceLocator.eventRepository,
+            serviceLocator.syncScheduler,
         ),
     )
     val prefs by vm.preferences.collectAsStateWithLifecycle()
     val weatherLocation by vm.weatherLocation.collectAsStateWithLifecycle()
+    val calendar by vm.calendar.collectAsStateWithLifecycle()
+
+    // Lanca o consentimento do Google quando o ViewModel pede, via o PendingIntent
+    // do Identity Services; o resultado volta para completar a autorizacao.
+    val consentLauncher = rememberLauncherForActivityResult(
+        ActivityResultContracts.StartIntentSenderForResult(),
+    ) { result -> vm.onConsentResult(result.data) }
+
+    LaunchedEffect(calendar.consentRequest) {
+        calendar.consentRequest?.let { pendingIntent ->
+            consentLauncher.launch(IntentSenderRequest.Builder(pendingIntent).build())
+            vm.consentRequestHandled()
+        }
+    }
+
     SettingsContent(
         prefs = prefs,
         weatherLocation = weatherLocation,
+        calendar = calendar,
         onSelectTheme = vm::setThemeMode,
         onToggleKeepScreenOn = vm::setKeepScreenOn,
         onLocationQueryChange = vm::onLocationQueryChange,
         onSelectLocation = vm::selectLocation,
+        onConnectCalendar = vm::connectCalendar,
+        onDisconnectCalendar = vm::disconnectCalendar,
+        onSyncNow = vm::syncNow,
         modifier = modifier,
     )
 }
@@ -64,10 +91,14 @@ fun SettingsScreen(serviceLocator: ServiceLocator, modifier: Modifier = Modifier
 fun SettingsContent(
     prefs: UserPreferences,
     weatherLocation: WeatherLocationUiState,
+    calendar: CalendarUiState,
     onSelectTheme: (ThemeMode) -> Unit,
     onToggleKeepScreenOn: (Boolean) -> Unit,
     onLocationQueryChange: (String) -> Unit,
     onSelectLocation: (WeatherLocation) -> Unit,
+    onConnectCalendar: () -> Unit,
+    onDisconnectCalendar: () -> Unit,
+    onSyncNow: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
     val colors = DeskHubTheme.colors
@@ -100,6 +131,16 @@ fun SettingsContent(
             state = weatherLocation,
             onQueryChange = onLocationQueryChange,
             onSelect = onSelectLocation,
+        )
+
+        Spacer(Modifier.height(spacing.xl))
+
+        SectionLabel("Google Calendar")
+        CalendarSection(
+            state = calendar,
+            onConnect = onConnectCalendar,
+            onDisconnect = onDisconnectCalendar,
+            onSyncNow = onSyncNow,
         )
 
         Spacer(Modifier.height(spacing.xl))
@@ -222,6 +263,92 @@ private fun formatLocation(location: WeatherLocation): String =
         location.admin1,
         location.country,
     ).joinToString(" · ")
+
+@Composable
+private fun CalendarSection(
+    state: CalendarUiState,
+    onConnect: () -> Unit,
+    onDisconnect: () -> Unit,
+    onSyncNow: () -> Unit,
+) {
+    val colors = DeskHubTheme.colors
+    val typography = DeskHubTheme.typography
+    val spacing = DeskHubTheme.spacing
+    val connected = state.connection is CalendarConnection.Connected
+
+    val statusText = when (val conn = state.connection) {
+        is CalendarConnection.Connected ->
+            conn.email?.let { "Connected as $it" } ?: "Connected"
+        CalendarConnection.Disconnected -> "Not connected"
+    }
+    Text(statusText, style = typography.body, color = colors.textPrimary)
+
+    if (connected) {
+        Spacer(Modifier.height(spacing.xs))
+        val syncStatus = when {
+            state.pendingCount > 0 ->
+                "${state.pendingCount} change(s) waiting to sync"
+            else -> "Everything is in sync"
+        }
+        Text(syncStatus, style = typography.bodySmall, color = colors.textMuted)
+    }
+
+    if (state.conflictCount > 0) {
+        Spacer(Modifier.height(spacing.xs))
+        Text(
+            text = "${state.conflictCount} event(s) in conflict need attention",
+            style = typography.bodySmall,
+            color = colors.textSecondary,
+        )
+    }
+
+    state.error?.let { message ->
+        Spacer(Modifier.height(spacing.xs))
+        Text(message, style = typography.bodySmall, color = colors.textSecondary)
+    }
+
+    Spacer(Modifier.height(spacing.sm))
+    Row(horizontalArrangement = Arrangement.spacedBy(spacing.sm)) {
+        if (connected) {
+            PillButton(label = "Sync now", filled = true, onClick = onSyncNow)
+            PillButton(label = "Disconnect", filled = false, onClick = onDisconnect)
+        } else {
+            PillButton(
+                label = if (state.connecting) "Connecting..." else "Connect",
+                filled = true,
+                enabled = !state.connecting,
+                onClick = onConnect,
+            )
+        }
+    }
+}
+
+@Composable
+private fun PillButton(
+    label: String,
+    filled: Boolean,
+    enabled: Boolean = true,
+    onClick: () -> Unit,
+) {
+    val colors = DeskHubTheme.colors
+    val typography = DeskHubTheme.typography
+    val spacing = DeskHubTheme.spacing
+
+    Text(
+        text = label,
+        style = typography.body,
+        color = when {
+            !enabled -> colors.textMuted
+            filled -> colors.background
+            else -> colors.textPrimary
+        },
+        modifier = Modifier
+            .clip(RoundedCornerShape(24.dp))
+            .background(if (filled) colors.accent else colors.surface)
+            .clickable(enabled = enabled, onClick = onClick)
+            .padding(horizontal = spacing.md, vertical = spacing.sm),
+    )
+}
 
 @Composable
 private fun SectionLabel(label: String) {

@@ -19,6 +19,8 @@ import com.deskhub.app.features.home.HomeContent
 import com.deskhub.app.features.home.HomeUiState
 import com.deskhub.app.features.notes.NotesContent
 import com.deskhub.app.features.notes.NotesUiState
+import com.deskhub.app.domain.calendar.CalendarConnection
+import com.deskhub.app.features.settings.CalendarUiState
 import com.deskhub.app.features.settings.SettingsContent
 import com.deskhub.app.features.settings.WeatherLocationUiState
 import com.deskhub.app.features.weather.WeatherContent
@@ -118,10 +120,17 @@ class ScreenshotTest {
         SettingsContent(
             prefs = UserPreferences(themeMode = ThemeMode.AUTO),
             weatherLocation = sampleWeatherLocation(),
+            calendar = CalendarUiState(
+                connection = CalendarConnection.Connected(email = "diniz@example.com"),
+                pendingCount = 2,
+            ),
             onSelectTheme = {},
             onToggleKeepScreenOn = {},
             onLocationQueryChange = {},
             onSelectLocation = {},
+            onConnectCalendar = {},
+            onDisconnectCalendar = {},
+            onSyncNow = {},
         )
     }
 
@@ -129,10 +138,14 @@ class ScreenshotTest {
         SettingsContent(
             prefs = UserPreferences(themeMode = ThemeMode.DARK),
             weatherLocation = sampleWeatherLocation(),
+            calendar = CalendarUiState(connection = CalendarConnection.Disconnected),
             onSelectTheme = {},
             onToggleKeepScreenOn = {},
             onLocationQueryChange = {},
             onSelectLocation = {},
+            onConnectCalendar = {},
+            onDisconnectCalendar = {},
+            onSyncNow = {},
         )
     }
 

@@ -1,11 +1,18 @@
 package com.deskhub.app.features.settings
 
+import android.app.PendingIntent
+import android.content.Intent
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.viewModelScope
 import com.deskhub.app.core.datastore.PreferencesRepository
 import com.deskhub.app.core.datastore.ThemeMode
 import com.deskhub.app.core.datastore.UserPreferences
+import com.deskhub.app.core.sync.SyncScheduler
+import com.deskhub.app.data.calendar.auth.AuthorizationStep
+import com.deskhub.app.data.calendar.auth.CalendarAuthClient
+import com.deskhub.app.domain.calendar.CalendarConnection
+import com.deskhub.app.domain.repository.EventRepository
 import com.deskhub.app.domain.weather.WeatherLocation
 import com.deskhub.app.domain.weather.WeatherRepository
 import kotlinx.coroutines.Job
@@ -33,9 +40,29 @@ data class WeatherLocationUiState(
     val failed: Boolean = false,
 )
 
+/**
+ * Estado da secao de conta Google (Calendar) em Settings.
+ *
+ * [consentRequest] e um evento one-shot: quando a autorizacao precisa do
+ * consentimento do usuario, a UI lanca este PendingIntent e depois chama
+ * [SettingsViewModel.onConsentResult]. [error] traz uma mensagem curta quando a
+ * conexao falha.
+ */
+data class CalendarUiState(
+    val connection: CalendarConnection = CalendarConnection.Disconnected,
+    val pendingCount: Int = 0,
+    val conflictCount: Int = 0,
+    val connecting: Boolean = false,
+    val consentRequest: PendingIntent? = null,
+    val error: String? = null,
+)
+
 class SettingsViewModel(
     private val repository: PreferencesRepository,
     private val weatherRepository: WeatherRepository,
+    private val calendarAuthClient: CalendarAuthClient,
+    private val eventRepository: EventRepository,
+    private val syncScheduler: SyncScheduler,
 ) : ViewModel() {
     val preferences: StateFlow<UserPreferences> = repository.preferences.stateIn(
         viewModelScope,
@@ -45,6 +72,64 @@ class SettingsViewModel(
 
     private val _weatherLocation = MutableStateFlow(WeatherLocationUiState())
     val weatherLocation: StateFlow<WeatherLocationUiState> = _weatherLocation.asStateFlow()
+
+    private val _calendar = MutableStateFlow(CalendarUiState())
+    val calendar: StateFlow<CalendarUiState> = _calendar.asStateFlow()
+
+    init {
+        viewModelScope.launch {
+            calendarAuthClient.connection.collect { conn ->
+                _calendar.update { it.copy(connection = conn) }
+            }
+        }
+        viewModelScope.launch {
+            eventRepository.observePendingCount().collect { count ->
+                _calendar.update { it.copy(pendingCount = count) }
+            }
+        }
+        viewModelScope.launch {
+            eventRepository.observeConflictCount().collect { count ->
+                _calendar.update { it.copy(conflictCount = count) }
+            }
+        }
+    }
+
+    fun connectCalendar() {
+        _calendar.update { it.copy(connecting = true, error = null) }
+        viewModelScope.launch {
+            when (val step = calendarAuthClient.beginAuthorization()) {
+                is AuthorizationStep.Authorized ->
+                    _calendar.update { it.copy(connecting = false) }
+                is AuthorizationStep.ConsentRequired ->
+                    _calendar.update { it.copy(connecting = false, consentRequest = step.pendingIntent) }
+                is AuthorizationStep.Failed ->
+                    _calendar.update { it.copy(connecting = false, error = "Could not connect. Try again.") }
+            }
+        }
+    }
+
+    /** Consumido pela UI apos lancar o PendingIntent, para nao relancar na recomposicao. */
+    fun consentRequestHandled() {
+        _calendar.update { it.copy(consentRequest = null) }
+    }
+
+    fun onConsentResult(data: Intent?) {
+        viewModelScope.launch {
+            calendarAuthClient.completeAuthorization(data)
+                .onFailure {
+                    _calendar.update { it.copy(error = "Could not finish connecting. Try again.") }
+                }
+        }
+    }
+
+    fun disconnectCalendar() {
+        viewModelScope.launch {
+            calendarAuthClient.disconnect()
+            _calendar.update { it.copy(error = null) }
+        }
+    }
+
+    fun syncNow() = syncScheduler.requestSync()
 
     // Cancelado a cada tecla para aplicar debounce na busca da API de geocoding.
     private var searchJob: Job? = null
@@ -97,10 +182,19 @@ class SettingsViewModel(
     class Factory(
         private val repository: PreferencesRepository,
         private val weatherRepository: WeatherRepository,
+        private val calendarAuthClient: CalendarAuthClient,
+        private val eventRepository: EventRepository,
+        private val syncScheduler: SyncScheduler,
     ) : ViewModelProvider.Factory {
         @Suppress("UNCHECKED_CAST")
         override fun <T : ViewModel> create(modelClass: Class<T>): T =
-            SettingsViewModel(repository, weatherRepository) as T
+            SettingsViewModel(
+                repository,
+                weatherRepository,
+                calendarAuthClient,
+                eventRepository,
+                syncScheduler,
+            ) as T
     }
 
     private companion object {

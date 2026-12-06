@@ -56,6 +56,9 @@ class FakeEventDao : EventDao {
     override suspend fun hardDelete(id: Long) {
         rows.remove(id)
     }
+
+    override fun observeConflictCount(): Flow<Int> =
+        flowOf(rows.values.count { it.syncState == "CONFLICT" })
 }
 
 /**
