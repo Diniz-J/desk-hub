@@ -8,15 +8,26 @@ import kotlinx.coroutines.flow.Flow
 
 @Dao
 interface EventDao {
-    @Query("SELECT * FROM events ORDER BY startAt ASC")
+    // A UI nunca ve eventos em PENDING_DELETE: a linha e preservada ate o Google
+    // confirmar a exclusao, mas ja some da agenda.
+    @Query("SELECT * FROM events WHERE syncState != 'PENDING_DELETE' ORDER BY startAt ASC")
     fun observeAll(): Flow<List<EventEntity>>
 
-    @Query("SELECT * FROM events WHERE endAt >= :from ORDER BY startAt ASC")
+    @Query(
+        "SELECT * FROM events WHERE syncState != 'PENDING_DELETE' AND endAt >= :from " +
+            "ORDER BY startAt ASC",
+    )
     fun observeUpcoming(from: Long): Flow<List<EventEntity>>
+
+    @Query("SELECT * FROM events WHERE id = :id")
+    suspend fun getById(id: Long): EventEntity?
 
     @Upsert
     suspend fun upsert(event: EventEntity): Long
 
+    @Query("UPDATE events SET syncState = :syncState WHERE id = :id")
+    suspend fun markSyncState(id: Long, syncState: String)
+
     @Query("DELETE FROM events WHERE id = :id")
-    suspend fun delete(id: Long)
+    suspend fun hardDelete(id: Long)
 }

@@ -4,7 +4,9 @@ import android.content.Context
 import com.deskhub.app.BuildConfig
 import com.deskhub.app.core.connectivity.ConnectivityObserver
 import com.deskhub.app.core.connectivity.NetworkConnectivityObserver
+import androidx.room.withTransaction
 import com.deskhub.app.core.database.DeskHubDatabase
+import com.deskhub.app.core.database.TransactionRunner
 import com.deskhub.app.core.datastore.PreferencesRepository
 import com.deskhub.app.data.calendar.CalendarApi
 import com.deskhub.app.data.calendar.CalendarAuthInterceptor
@@ -56,7 +58,12 @@ class ServiceLocator(context: Context) {
 
     val noteRepository: NoteRepository = NoteRepositoryImpl(database.noteDao())
     val taskRepository: TaskRepository = TaskRepositoryImpl(database.taskDao())
-    val eventRepository: EventRepository = EventRepositoryImpl(database.eventDao())
+    // Atomicidade (evento + operacao pendente) sobre a transacao do Room.
+    private val transactionRunner = object : TransactionRunner {
+        override suspend fun <T> invoke(block: suspend () -> T): T = database.withTransaction(block)
+    }
+    val eventRepository: EventRepository =
+        EventRepositoryImpl(database.eventDao(), database.pendingOperationDao(), transactionRunner)
 
     // Clima (Open-Meteo). JSON tolerante a campos novos/ausentes da API.
     private val json = Json { ignoreUnknownKeys = true }
