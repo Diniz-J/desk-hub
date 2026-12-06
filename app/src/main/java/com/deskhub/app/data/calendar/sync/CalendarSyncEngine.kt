@@ -155,12 +155,16 @@ class CalendarSyncEngine(
         var token = tokenStore.getSyncToken()
         var pageToken: String? = null
         var resetOnce = false
+        // Calculado uma unica vez: a paginacao do full sync precisa repetir o
+        // mesmo timeMin em todas as paginas (o Google exige filtros consistentes
+        // entre as chamadas da mesma listagem).
+        val timeMin = fullSyncTimeMin()
         while (true) {
             val response = try {
                 if (token != null) {
                     api.listEvents(syncToken = token, pageToken = pageToken)
                 } else {
-                    api.listEvents(timeMin = fullSyncTimeMin(), pageToken = pageToken, showDeleted = false)
+                    api.listEvents(timeMin = timeMin, pageToken = pageToken, showDeleted = false)
                 }
             } catch (e: HttpException) {
                 // syncToken expirado (410): limpa e recomeca em full sync, uma vez.
@@ -202,12 +206,18 @@ class CalendarSyncEngine(
 
         if (dto.isCancelled) {
             if (local == null) return
-            if (local.syncState != SyncState.SYNCED.name) {
-                // Editado localmente e excluido no Google: conflito.
-                eventDao.markSyncState(local.id, SyncState.CONFLICT.name)
-            } else {
-                pendingDao.deleteByEventId(local.id)
-                eventDao.hardDelete(local.id)
+            when (local.syncState) {
+                // Excluido nos dois lados (delete local pendente + cancelado no
+                // Google): ha acordo, nao conflito. Efetiva a exclusao e descarta
+                // a op pendente — senao o evento ressuscitaria como falso conflito
+                // (e voltaria a aparecer na agenda) quando o push do delete falha
+                // de forma transitoria antes do pull.
+                SyncState.SYNCED.name, SyncState.PENDING_DELETE.name -> {
+                    pendingDao.deleteByEventId(local.id)
+                    eventDao.hardDelete(local.id)
+                }
+                // Editado localmente e excluido no Google: conflito real.
+                else -> eventDao.markSyncState(local.id, SyncState.CONFLICT.name)
             }
             return
         }
