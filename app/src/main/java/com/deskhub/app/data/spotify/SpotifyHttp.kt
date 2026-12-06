@@ -36,13 +36,21 @@ class SpotifyTokenAuthenticator(
     private val tokenManager: SpotifyTokenManager,
 ) : Authenticator {
     override fun authenticate(route: Route?, response: Response): Request? {
-        if (response.request.header("Authorization") == null) return null
+        val rejected = response.request.header("Authorization") ?: return null
         if (responseCount(response) >= 2) return null // ja tentamos uma vez
 
-        val newToken = runBlocking { tokenManager.refresh() } ?: return null
+        val newToken = runBlocking {
+            tokenManager.refreshAfterFailure(rejected.removePrefix(BEARER))
+        } ?: return null
+        // Mesmo token de novo nao resolveria nada: evita uma chamada inutil.
+        if (BEARER + newToken == rejected) return null
         return response.request.newBuilder()
-            .header("Authorization", "Bearer $newToken")
+            .header("Authorization", BEARER + newToken)
             .build()
+    }
+
+    private companion object {
+        const val BEARER = "Bearer "
     }
 
     private fun responseCount(response: Response): Int {
@@ -67,9 +75,13 @@ class SpotifyRateLimitInterceptor : Interceptor {
         if (response.code != 429) return response
 
         val retryAfterS = response.header("Retry-After")?.toLongOrNull() ?: return response
-        val waitMs = (retryAfterS.coerceIn(0, MAX_RETRY_AFTER_S)) * 1000L
+        // Espera acima do teto: repetir antes da janela fechar so renderia outro
+        // 429, e segurar a chamada por minutos deixaria a aba pendurada. Devolve
+        // o 429 para o repositorio tratar como falha temporaria.
+        if (retryAfterS > MAX_RETRY_AFTER_S) return response
+
         response.close()
-        Thread.sleep(waitMs)
+        Thread.sleep(retryAfterS.coerceAtLeast(0) * 1000L)
         return chain.proceed(chain.request())
     }
 
