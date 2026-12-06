@@ -24,7 +24,7 @@ data class UserPreferences(
 
 private val Context.dataStore: DataStore<Preferences> by preferencesDataStore(name = "desk_hub_prefs")
 
-class PreferencesRepository(private val context: Context) {
+class PreferencesRepository(private val context: Context) : SyncTokenStore {
 
     val preferences: Flow<UserPreferences> = context.dataStore.data.map { prefs ->
         UserPreferences(
@@ -57,15 +57,15 @@ class PreferencesRepository(private val context: Context) {
     // cifrados em outra camada.
 
     /** Cursor da ultima sincronizacao incremental de eventos, ou null para full sync. */
-    suspend fun getSyncToken(): String? =
+    override suspend fun getSyncToken(): String? =
         context.dataStore.data.first()[Keys.GOOGLE_SYNC_TOKEN]
 
-    suspend fun setSyncToken(token: String) {
+    override suspend fun setSyncToken(token: String) {
         context.dataStore.edit { it[Keys.GOOGLE_SYNC_TOKEN] = token }
     }
 
     /** Invalida o cursor, forcando uma sincronizacao completa na proxima vez. */
-    suspend fun clearSyncToken() {
+    override suspend fun clearSyncToken() {
         context.dataStore.edit { it.remove(Keys.GOOGLE_SYNC_TOKEN) }
     }
 

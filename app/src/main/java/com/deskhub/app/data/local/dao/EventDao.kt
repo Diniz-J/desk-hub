@@ -22,6 +22,12 @@ interface EventDao {
     @Query("SELECT * FROM events WHERE id = :id")
     suspend fun getById(id: Long): EventEntity?
 
+    // Casa um evento vindo do Google (pull) com a linha local pelo id do Google,
+    // independentemente da origem (um evento criado localmente e ja sincronizado
+    // tambem carrega externalId).
+    @Query("SELECT * FROM events WHERE externalId = :externalId LIMIT 1")
+    suspend fun getByExternalId(externalId: String): EventEntity?
+
     @Upsert
     suspend fun upsert(event: EventEntity): Long
 

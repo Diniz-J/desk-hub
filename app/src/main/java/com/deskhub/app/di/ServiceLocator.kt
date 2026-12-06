@@ -100,6 +100,7 @@ class ServiceLocator(context: Context) {
         database.eventDao(),
         database.pendingOperationDao(),
         calendarAuthClient,
+        preferencesRepository,
     )
 
     private val weatherApi: WeatherApi = Retrofit.Builder()

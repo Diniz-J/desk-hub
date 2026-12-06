@@ -40,6 +40,9 @@ class FakeEventDao : EventDao {
 
     override suspend fun getById(id: Long): EventEntity? = rows[id]
 
+    override suspend fun getByExternalId(externalId: String): EventEntity? =
+        rows.values.firstOrNull { it.externalId == externalId }
+
     override suspend fun upsert(event: EventEntity): Long {
         val id = if (event.id == 0L) nextId++ else event.id
         rows[id] = event.copy(id = id)
