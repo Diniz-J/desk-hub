@@ -56,6 +56,8 @@ class SpotifyTokenStore(context: Context) : SpotifyTokenStorage {
     ): SharedPreferences.Editor = if (value == null) remove(key) else putString(key, value)
 
     private companion object {
+        // Excluido do backup em res/xml/backup_rules.xml e
+        // res/xml/data_extraction_rules.xml: a chave fica no Keystore local.
         const val PREFS_NAME = "spotify_tokens"
         const val KEY_ACCESS = "access_token"
         const val KEY_REFRESH = "refresh_token"

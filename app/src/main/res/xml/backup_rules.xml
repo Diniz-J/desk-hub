@@ -2,4 +2,9 @@
 <full-backup-content>
     <include domain="database" path="desk_hub.db" />
     <include domain="sharedpref" path="." />
+    <!-- Tokens do Spotify sao cifrados com uma chave do Android Keystore, que
+         nao sai do aparelho. Restaurar o arquivo em outro device entrega um
+         blob indecifravel: a leitura falha e a integracao fica travada ate
+         limpar os dados. Fora do backup, o usuario so refaz o login. -->
+    <exclude domain="sharedpref" path="spotify_tokens.xml" />
 </full-backup-content>

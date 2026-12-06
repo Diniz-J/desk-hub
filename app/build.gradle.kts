@@ -118,6 +118,10 @@ dependencies {
     implementation(libs.androidx.security.crypto)
 
     testImplementation(libs.junit)
+    // Servidor HTTP local para exercitar interceptors/authenticator do Spotify
+    testImplementation(libs.okhttp.mockwebserver)
+    // Tempo virtual para os testes de poll/debounce do ViewModel
+    testImplementation(libs.kotlinx.coroutines.test)
 
     debugImplementation(libs.androidx.compose.ui.tooling)
 }

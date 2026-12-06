@@ -50,6 +50,8 @@ import retrofit2.converter.kotlinx.serialization.asConverterFactory
  * any callers — they already receive their repositories by constructor.
  */
 class ServiceLocator(context: Context) {
+    private val appContext: Context = context.applicationContext
+
     val database: DeskHubDatabase = DeskHubDatabase.build(context)
 
     val preferencesRepository: PreferencesRepository = PreferencesRepository(context)
@@ -136,32 +138,42 @@ class ServiceLocator(context: Context) {
         .build()
         .create(SpotifyAuthApi::class.java)
 
-    private val spotifyTokenStore = SpotifyTokenStore(context)
+    // EncryptedSharedPreferences abre o Android Keystore na criacao - trabalho
+    // de verdade, que nao precisa acontecer no cold start. O grafo do Spotify
+    // fica preguicoso: so monta quando a aba (ou o redirect do OAuth) pede.
+    private val spotifyTokenStore by lazy { SpotifyTokenStore(appContext) }
 
-    private val spotifyTokenManager =
+    private val spotifyTokenManager by lazy {
         SpotifyTokenManager(spotifyTokenStore, spotifyAuthApi, BuildConfig.SPOTIFY_CLIENT_ID)
+    }
 
-    private val spotifyOkHttp: OkHttpClient = OkHttpClient.Builder()
-        .addInterceptor(SpotifyAuthInterceptor(spotifyTokenManager))
-        .addInterceptor(SpotifyRateLimitInterceptor())
-        .authenticator(SpotifyTokenAuthenticator(spotifyTokenManager))
-        .build()
+    private val spotifyOkHttp: OkHttpClient by lazy {
+        OkHttpClient.Builder()
+            .addInterceptor(SpotifyAuthInterceptor(spotifyTokenManager))
+            .addInterceptor(SpotifyRateLimitInterceptor())
+            .authenticator(SpotifyTokenAuthenticator(spotifyTokenManager))
+            .build()
+    }
 
-    private val spotifyApi: SpotifyApi = Retrofit.Builder()
-        .baseUrl(SpotifyApi.BASE_URL)
-        .client(spotifyOkHttp)
-        .addConverterFactory(jsonConverter)
-        .build()
-        .create(SpotifyApi::class.java)
+    private val spotifyApi: SpotifyApi by lazy {
+        Retrofit.Builder()
+            .baseUrl(SpotifyApi.BASE_URL)
+            .client(spotifyOkHttp)
+            .addConverterFactory(jsonConverter)
+            .build()
+            .create(SpotifyApi::class.java)
+    }
 
-    val spotifyRepository: SpotifyRepository = SpotifyRepositoryImpl(
-        api = spotifyApi,
-        authApi = spotifyAuthApi,
-        tokenManager = spotifyTokenManager,
-        storage = spotifyTokenStore,
-        clientId = BuildConfig.SPOTIFY_CLIENT_ID,
-        redirectUri = BuildConfig.SPOTIFY_REDIRECT_URI,
-    )
+    val spotifyRepository: SpotifyRepository by lazy {
+        SpotifyRepositoryImpl(
+            api = spotifyApi,
+            authApi = spotifyAuthApi,
+            tokenManager = spotifyTokenManager,
+            storage = spotifyTokenStore,
+            clientId = BuildConfig.SPOTIFY_CLIENT_ID,
+            redirectUri = BuildConfig.SPOTIFY_REDIRECT_URI,
+        )
+    }
 
     private companion object {
         const val GOOGLE_CALENDAR_BASE_URL = "https://www.googleapis.com/calendar/v3/"
