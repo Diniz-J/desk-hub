@@ -8,9 +8,12 @@ import androidx.room.withTransaction
 import com.deskhub.app.core.database.DeskHubDatabase
 import com.deskhub.app.core.database.TransactionRunner
 import com.deskhub.app.core.datastore.PreferencesRepository
+import com.deskhub.app.core.sync.SyncScheduler
 import com.deskhub.app.data.calendar.CalendarApi
 import com.deskhub.app.data.calendar.CalendarAuthInterceptor
 import com.deskhub.app.data.calendar.auth.CalendarAuthClient
+import com.deskhub.app.data.calendar.sync.CalendarSyncEngine
+import com.deskhub.app.data.calendar.sync.WorkManagerSyncScheduler
 import com.deskhub.app.data.calendar.auth.CalendarConnectionStore
 import com.deskhub.app.data.calendar.auth.GoogleCalendarAuthClient
 import com.deskhub.app.data.repository.EventRepositoryImpl
@@ -56,14 +59,21 @@ class ServiceLocator(context: Context) {
     val calendarAuthClient: CalendarAuthClient =
         GoogleCalendarAuthClient(context, CalendarConnectionStore(context))
 
+    // Dispara a sincronizacao do Calendar (push da fila) via WorkManager.
+    val syncScheduler: SyncScheduler = WorkManagerSyncScheduler(context)
+
     val noteRepository: NoteRepository = NoteRepositoryImpl(database.noteDao())
     val taskRepository: TaskRepository = TaskRepositoryImpl(database.taskDao())
     // Atomicidade (evento + operacao pendente) sobre a transacao do Room.
     private val transactionRunner = object : TransactionRunner {
         override suspend fun <T> invoke(block: suspend () -> T): T = database.withTransaction(block)
     }
-    val eventRepository: EventRepository =
-        EventRepositoryImpl(database.eventDao(), database.pendingOperationDao(), transactionRunner)
+    val eventRepository: EventRepository = EventRepositoryImpl(
+        database.eventDao(),
+        database.pendingOperationDao(),
+        transactionRunner,
+        syncScheduler,
+    )
 
     // Clima (Open-Meteo). JSON tolerante a campos novos/ausentes da API.
     private val json = Json { ignoreUnknownKeys = true }
@@ -83,6 +93,14 @@ class ServiceLocator(context: Context) {
         .addConverterFactory(jsonConverter)
         .build()
         .create(CalendarApi::class.java)
+
+    // Nucleo do push da fila de sincronizacao, consumido pelo CalendarSyncWorker.
+    val calendarSyncEngine: CalendarSyncEngine = CalendarSyncEngine(
+        calendarApi,
+        database.eventDao(),
+        database.pendingOperationDao(),
+        calendarAuthClient,
+    )
 
     private val weatherApi: WeatherApi = Retrofit.Builder()
         .baseUrl(WeatherApi.BASE_URL)

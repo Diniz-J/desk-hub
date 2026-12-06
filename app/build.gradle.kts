@@ -98,6 +98,9 @@ dependencies {
     ksp(libs.androidx.room.compiler)
     implementation(libs.androidx.datastore.preferences)
 
+    // Background work (sincronizacao do Calendar)
+    implementation(libs.androidx.work.runtime.ktx)
+
     // Networking (clima via Open-Meteo)
     implementation(libs.retrofit)
     implementation(libs.retrofit.kotlinx.serialization)
