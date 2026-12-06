@@ -104,4 +104,44 @@ class CalendarEventMapperTest {
         assertTrue(dto.isCancelled)
         assertFalse(GoogleEventDto(id = "z", status = "confirmed").isCancelled)
     }
+
+    @Test
+    fun `dateTime em UTC (Z) e interpretado corretamente`() {
+        val dto = GoogleEventDto(
+            id = "utc",
+            start = EventDateTimeDto(dateTime = "2026-12-06T13:00:00Z"),
+            end = EventDateTimeDto(dateTime = "2026-12-06T14:00:00Z"),
+        )
+
+        val event = dto.toDomain()
+
+        assertEquals(Instant.parse("2026-12-06T13:00:00Z"), event.startAt)
+    }
+
+    @Test
+    fun `fuso invalido ou ausente cai para o fuso do sistema`() {
+        val dto = GoogleEventDto(
+            id = "noTz",
+            start = EventDateTimeDto(dateTime = "2026-12-06T10:00:00-03:00"),
+            end = EventDateTimeDto(dateTime = "2026-12-06T11:00:00-03:00"),
+        )
+
+        val event = dto.toDomain()
+
+        // Sem timeZone no DTO, o dominio usa o fuso do sistema (id valido),
+        // mas o instante permanece o do offset recebido.
+        assertEquals(ZoneId.systemDefault().id, event.timeZone)
+        assertEquals(Instant.parse("2026-12-06T13:00:00Z"), event.startAt)
+    }
+
+    @Test
+    fun `summary ausente vira titulo vazio`() {
+        val dto = GoogleEventDto(
+            id = "noTitle",
+            start = EventDateTimeDto(dateTime = "2026-12-06T10:00:00-03:00"),
+            end = EventDateTimeDto(dateTime = "2026-12-06T11:00:00-03:00"),
+        )
+
+        assertEquals("", dto.toDomain().title)
+    }
 }
