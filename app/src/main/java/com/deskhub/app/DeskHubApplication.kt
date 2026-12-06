@@ -32,6 +32,9 @@ class DeskHubApplication : Application() {
         // conectividade voltar (disparo oportunista). O WorkManager coalesce os
         // pedidos e so roda quando ha rede.
         serviceLocator.syncScheduler.requestSync()
+        // Rede de seguranca periodica: mudancas remotas aparecem no display
+        // mesmo sem nenhum gatilho oportunista.
+        serviceLocator.syncScheduler.schedulePeriodicSync()
         serviceLocator.connectivityObserver.isOnline
             .distinctUntilChanged()
             .filter { online -> online }

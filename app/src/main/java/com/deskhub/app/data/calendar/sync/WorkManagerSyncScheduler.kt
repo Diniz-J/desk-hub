@@ -3,9 +3,11 @@ package com.deskhub.app.data.calendar.sync
 import android.content.Context
 import androidx.work.BackoffPolicy
 import androidx.work.Constraints
+import androidx.work.ExistingPeriodicWorkPolicy
 import androidx.work.ExistingWorkPolicy
 import androidx.work.NetworkType
 import androidx.work.OneTimeWorkRequestBuilder
+import androidx.work.PeriodicWorkRequestBuilder
 import androidx.work.WorkManager
 import com.deskhub.app.core.sync.SyncScheduler
 import java.util.concurrent.TimeUnit
@@ -33,8 +35,31 @@ class WorkManagerSyncScheduler(context: Context) : SyncScheduler {
         workManager.enqueueUniqueWork(UNIQUE_WORK_NAME, ExistingWorkPolicy.KEEP, request)
     }
 
+    override fun schedulePeriodicSync() {
+        val request = PeriodicWorkRequestBuilder<CalendarSyncWorker>(PERIOD_MINUTES, TimeUnit.MINUTES)
+            .setConstraints(
+                Constraints.Builder()
+                    .setRequiredNetworkType(NetworkType.CONNECTED)
+                    .build(),
+            )
+            .build()
+
+        // KEEP: o agendamento sobrevive a reaberturas do app sem ser recriado.
+        workManager.enqueueUniquePeriodicWork(
+            PERIODIC_WORK_NAME,
+            ExistingPeriodicWorkPolicy.KEEP,
+            request,
+        )
+    }
+
     private companion object {
         const val UNIQUE_WORK_NAME = "calendar_sync"
+        const val PERIODIC_WORK_NAME = "calendar_sync_periodic"
         const val BACKOFF_SECONDS = 30L
+
+        // Piso do WorkManager para trabalho periodico. Rede de seguranca para
+        // mudancas remotas num display sempre ligado; o custo e irrelevante num
+        // aparelho na tomada (pull incremental via syncToken).
+        const val PERIOD_MINUTES = 15L
     }
 }
