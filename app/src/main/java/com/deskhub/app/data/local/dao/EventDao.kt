@@ -39,4 +39,7 @@ interface EventDao {
 
     @Query("SELECT COUNT(*) FROM events WHERE syncState = 'CONFLICT'")
     fun observeConflictCount(): Flow<Int>
+
+    @Query("SELECT * FROM events WHERE syncState = 'CONFLICT' ORDER BY startAt ASC")
+    fun observeConflicts(): Flow<List<EventEntity>>
 }

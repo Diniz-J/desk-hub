@@ -41,6 +41,9 @@ class EventRepositoryImpl(
 
     override fun observeConflictCount(): Flow<Int> = eventDao.observeConflictCount()
 
+    override fun observeConflicts(): Flow<List<CalendarEvent>> =
+        eventDao.observeConflicts().map { rows -> rows.map(EventEntity::toDomain) }
+
     override suspend fun upsert(event: CalendarEvent): Long {
         val eventId = transaction {
             val isNew = event.id == 0L

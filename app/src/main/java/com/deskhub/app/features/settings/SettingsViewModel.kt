@@ -11,7 +11,9 @@ import com.deskhub.app.core.datastore.UserPreferences
 import com.deskhub.app.core.sync.SyncScheduler
 import com.deskhub.app.data.calendar.auth.AuthorizationStep
 import com.deskhub.app.data.calendar.auth.CalendarAuthClient
+import com.deskhub.app.data.calendar.sync.CalendarConflictResolver
 import com.deskhub.app.domain.calendar.CalendarConnection
+import com.deskhub.app.domain.model.CalendarEvent
 import com.deskhub.app.domain.repository.EventRepository
 import com.deskhub.app.domain.weather.WeatherLocation
 import com.deskhub.app.domain.weather.WeatherRepository
@@ -51,11 +53,13 @@ data class WeatherLocationUiState(
 data class CalendarUiState(
     val connection: CalendarConnection = CalendarConnection.Disconnected,
     val pendingCount: Int = 0,
-    val conflictCount: Int = 0,
+    val conflicts: List<CalendarEvent> = emptyList(),
     val connecting: Boolean = false,
     val consentRequest: PendingIntent? = null,
     val error: String? = null,
-)
+) {
+    val conflictCount: Int get() = conflicts.size
+}
 
 class SettingsViewModel(
     private val repository: PreferencesRepository,
@@ -63,6 +67,7 @@ class SettingsViewModel(
     private val calendarAuthClient: CalendarAuthClient,
     private val eventRepository: EventRepository,
     private val syncScheduler: SyncScheduler,
+    private val conflictResolver: CalendarConflictResolver,
 ) : ViewModel() {
     val preferences: StateFlow<UserPreferences> = repository.preferences.stateIn(
         viewModelScope,
@@ -88,9 +93,27 @@ class SettingsViewModel(
             }
         }
         viewModelScope.launch {
-            eventRepository.observeConflictCount().collect { count ->
-                _calendar.update { it.copy(conflictCount = count) }
+            eventRepository.observeConflicts().collect { conflicts ->
+                _calendar.update { it.copy(conflicts = conflicts) }
             }
+        }
+    }
+
+    /** Resolve o conflito mantendo a versao local (sobrescreve o Google no sync). */
+    fun keepLocalVersion(eventId: Long) {
+        viewModelScope.launch {
+            _calendar.update { it.copy(error = null) }
+            runCatching { conflictResolver.keepLocal(eventId) }
+                .onFailure { _calendar.update { it.copy(error = "Could not resolve. Try again.") } }
+        }
+    }
+
+    /** Resolve o conflito mantendo a versao do Google (descarta a alteracao local). */
+    fun keepGoogleVersion(eventId: Long) {
+        viewModelScope.launch {
+            _calendar.update { it.copy(error = null) }
+            runCatching { conflictResolver.keepRemote(eventId) }
+                .onFailure { _calendar.update { it.copy(error = "Could not resolve. Check your connection.") } }
         }
     }
 
@@ -185,6 +208,7 @@ class SettingsViewModel(
         private val calendarAuthClient: CalendarAuthClient,
         private val eventRepository: EventRepository,
         private val syncScheduler: SyncScheduler,
+        private val conflictResolver: CalendarConflictResolver,
     ) : ViewModelProvider.Factory {
         @Suppress("UNCHECKED_CAST")
         override fun <T : ViewModel> create(modelClass: Class<T>): T =
@@ -194,6 +218,7 @@ class SettingsViewModel(
                 calendarAuthClient,
                 eventRepository,
                 syncScheduler,
+                conflictResolver,
             ) as T
     }
 

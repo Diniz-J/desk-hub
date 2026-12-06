@@ -123,6 +123,14 @@ class ScreenshotTest {
             calendar = CalendarUiState(
                 connection = CalendarConnection.Connected(email = "diniz@example.com"),
                 pendingCount = 2,
+                conflicts = listOf(
+                    CalendarEvent(
+                        id = 7,
+                        title = "Dentist",
+                        startAt = Instant.parse("2026-12-04T17:30:00Z"),
+                        endAt = Instant.parse("2026-12-04T18:30:00Z"),
+                    ),
+                ),
             ),
             onSelectTheme = {},
             onToggleKeepScreenOn = {},
@@ -131,6 +139,8 @@ class ScreenshotTest {
             onConnectCalendar = {},
             onDisconnectCalendar = {},
             onSyncNow = {},
+            onKeepLocal = {},
+            onKeepGoogle = {},
         )
     }
 
@@ -146,6 +156,8 @@ class ScreenshotTest {
             onConnectCalendar = {},
             onDisconnectCalendar = {},
             onSyncNow = {},
+            onKeepLocal = {},
+            onKeepGoogle = {},
         )
     }
 
