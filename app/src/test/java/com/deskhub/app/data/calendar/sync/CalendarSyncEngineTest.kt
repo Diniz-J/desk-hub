@@ -3,6 +3,7 @@ package com.deskhub.app.data.calendar.sync
 import com.deskhub.app.data.calendar.CalendarApi
 import com.deskhub.app.data.calendar.auth.AuthorizationStep
 import com.deskhub.app.data.calendar.auth.CalendarAuthClient
+import com.deskhub.app.data.calendar.dto.EventDateTimeDto
 import com.deskhub.app.data.calendar.dto.EventListResponseDto
 import com.deskhub.app.data.calendar.dto.GoogleEventDto
 import com.deskhub.app.data.local.entity.EventEntity
@@ -34,8 +35,9 @@ class CalendarSyncEngineTest {
     private val pendingDao = FakePendingOperationDao()
     private val api = FakeCalendarApi()
     private val authClient = FakeAuthClient(token = "tok")
+    private val tokenStore = FakeSyncTokenStore()
 
-    private fun engine() = CalendarSyncEngine(api, eventDao, pendingDao, authClient)
+    private fun engine() = CalendarSyncEngine(api, eventDao, pendingDao, authClient, tokenStore)
 
     private fun localRow(id: Long, syncState: SyncState, externalId: String? = null, etag: String? = null) =
         EventEntity(
@@ -140,13 +142,85 @@ class CalendarSyncEngineTest {
     fun `sem token nao drena a fila`() = runBlocking {
         eventDao.rows[6] = localRow(6, SyncState.PENDING_CREATE)
         pendingDao.opsByEventId[6] = op(6, SyncOperationType.CREATE)
-        val offline = CalendarSyncEngine(api, eventDao, pendingDao, FakeAuthClient(token = null))
+        val offline = CalendarSyncEngine(api, eventDao, pendingDao, FakeAuthClient(token = null), tokenStore)
 
         val result = offline.sync()
 
         assertEquals(SyncResult.SUCCESS, result)
         assertNotNull(pendingDao.getByEventId(6))
         assertEquals(0, api.insertCalls)
+    }
+
+    // --- Pull ---
+
+    private fun remoteDto(id: String, etag: String, summary: String = "Remoto", cancelled: Boolean = false) =
+        GoogleEventDto(
+            id = id,
+            etag = etag,
+            status = if (cancelled) "cancelled" else "confirmed",
+            summary = summary,
+            start = EventDateTimeDto(dateTime = "2026-12-10T09:00:00-03:00", timeZone = "America/Sao_Paulo"),
+            end = EventDateTimeDto(dateTime = "2026-12-10T10:00:00-03:00", timeZone = "America/Sao_Paulo"),
+        )
+
+    @Test
+    fun `pull insere evento novo do Google e guarda o nextSyncToken`() = runBlocking {
+        api.list = { _, _ -> EventListResponseDto(items = listOf(remoteDto("g10", "\"e10\"")), nextSyncToken = "S1") }
+
+        engine().sync()
+
+        val row = eventDao.rows.values.single { it.externalId == "g10" }
+        assertEquals(CalendarEvent.SOURCE_GOOGLE, row.source)
+        assertEquals(SyncState.SYNCED.name, row.syncState)
+        assertEquals("S1", tokenStore.token)
+    }
+
+    @Test
+    fun `pull de evento cancelado remove a linha sincronizada`() = runBlocking {
+        eventDao.rows[20] = localRow(20, SyncState.SYNCED, externalId = "g20", etag = "\"e\"")
+        api.list = { _, _ -> EventListResponseDto(items = listOf(remoteDto("g20", "\"e\"", cancelled = true))) }
+
+        engine().sync()
+
+        assertNull(eventDao.getById(20))
+    }
+
+    @Test
+    fun `pull aplica mudanca remota em evento sincronizado`() = runBlocking {
+        eventDao.rows[21] = localRow(21, SyncState.SYNCED, externalId = "g21", etag = "\"old\"")
+        api.list = { _, _ -> EventListResponseDto(items = listOf(remoteDto("g21", "\"new\"", summary = "Atualizado"))) }
+
+        engine().sync()
+
+        val row = eventDao.getById(21)!!
+        assertEquals("Atualizado", row.title)
+        assertEquals("\"new\"", row.etag)
+        assertEquals(SyncState.SYNCED.name, row.syncState)
+    }
+
+    @Test
+    fun `pull com mudanca local pendente e remota marca CONFLICT`() = runBlocking {
+        eventDao.rows[22] = localRow(22, SyncState.PENDING_UPDATE, externalId = "g22", etag = "\"old\"")
+        // Sem op pendente: isola o comportamento do pull.
+        api.list = { _, _ -> EventListResponseDto(items = listOf(remoteDto("g22", "\"new\""))) }
+
+        engine().sync()
+
+        assertEquals(SyncState.CONFLICT.name, eventDao.getById(22)!!.syncState)
+    }
+
+    @Test
+    fun `syncToken expirado (410) limpa o token e refaz full sync`() = runBlocking {
+        tokenStore.token = "STALE"
+        api.list = { syncToken, _ ->
+            if (syncToken != null) throw httpError(410) else EventListResponseDto(nextSyncToken = "FRESH")
+        }
+
+        val result = engine().sync()
+
+        assertEquals(SyncResult.SUCCESS, result)
+        assertEquals("FRESH", tokenStore.token)
+        assertEquals(listOf<String?>("STALE", null), api.listSyncTokens)
     }
 
     private fun httpError(code: Int): HttpException =
@@ -158,7 +232,9 @@ private class FakeCalendarApi : CalendarApi {
     var insert: (GoogleEventDto) -> GoogleEventDto = { it.copy(id = "id", etag = "\"e\"") }
     var patch: (GoogleEventDto) -> GoogleEventDto = { it.copy(etag = "\"e\"") }
     var delete: () -> Response<Unit> = { Response.success(Unit) }
+    var list: (String?, String?) -> EventListResponseDto = { _, _ -> EventListResponseDto() }
     var insertCalls = 0
+    val listSyncTokens = mutableListOf<String?>()
 
     override suspend fun listEvents(
         calendarId: String,
@@ -168,7 +244,10 @@ private class FakeCalendarApi : CalendarApi {
         showDeleted: Boolean?,
         singleEvents: Boolean,
         maxResults: Int,
-    ): EventListResponseDto = EventListResponseDto()
+    ): EventListResponseDto {
+        listSyncTokens += syncToken
+        return list(syncToken, pageToken)
+    }
 
     override suspend fun getEvent(eventId: String, calendarId: String): GoogleEventDto = GoogleEventDto()
 
@@ -186,6 +265,13 @@ private class FakeCalendarApi : CalendarApi {
 
     override suspend fun deleteEvent(eventId: String, etag: String?, calendarId: String): Response<Unit> =
         delete()
+}
+
+private class FakeSyncTokenStore(initial: String? = null) : com.deskhub.app.core.datastore.SyncTokenStore {
+    var token: String? = initial
+    override suspend fun getSyncToken(): String? = token
+    override suspend fun setSyncToken(token: String) { this.token = token }
+    override suspend fun clearSyncToken() { token = null }
 }
 
 private class FakeAuthClient(private val token: String?) : CalendarAuthClient {

@@ -1,41 +1,52 @@
 package com.deskhub.app.data.calendar.sync
 
+import com.deskhub.app.core.datastore.SyncTokenStore
 import com.deskhub.app.data.calendar.CalendarApi
 import com.deskhub.app.data.calendar.auth.CalendarAuthClient
+import com.deskhub.app.data.calendar.dto.GoogleEventDto
+import com.deskhub.app.data.calendar.isCancelled
+import com.deskhub.app.data.calendar.toDomain
 import com.deskhub.app.data.calendar.toGoogleBody
 import com.deskhub.app.data.local.dao.EventDao
 import com.deskhub.app.data.local.dao.PendingOperationDao
+import com.deskhub.app.data.local.entity.EventEntity
 import com.deskhub.app.data.local.entity.PendingOperationEntity
 import com.deskhub.app.domain.model.PendingState
 import com.deskhub.app.domain.model.SyncOperationType
 import com.deskhub.app.domain.model.SyncState
 import retrofit2.HttpException
 import java.io.IOException
+import java.time.Duration
 import java.time.Instant
 
 /** Resultado de uma passada de sincronizacao, traduzido pelo worker para WorkManager. */
 enum class SyncResult { SUCCESS, RETRY }
 
 /**
- * Nucleo do push da fila de sincronizacao, sem dependencia de Android — por isso
- * testavel em JVM. Drena pending_operations em ordem (createdAt), enviando cada
- * operacao ao Google e refletindo o resultado no evento local. O
- * CalendarSyncWorker e so a casca que chama [sync].
+ * Nucleo da sincronizacao, sem dependencia de Android — por isso testavel em
+ * JVM. O CalendarSyncWorker e so a casca que chama [sync].
  *
- * Operacoes de eventos distintos sao independentes (ha no maximo uma por evento,
- * por coalescing): uma falha transitoria em uma nao impede as demais; ao fim,
- * pede [SyncResult.RETRY] se alguma precisa ser reprocessada.
+ * Uma passada faz push e depois pull:
+ * 1. Push: drena pending_operations (createdAt), enviando cada operacao ao
+ *    Google e refletindo o resultado no evento local. Operacoes de eventos
+ *    distintos sao independentes (ha no maximo uma por evento, por coalescing).
+ * 2. Pull: busca as mudancas do Google via syncToken (incremental; full sync na
+ *    1a vez ou quando o token expira), aplicando-as no banco local.
+ *
+ * Ao fim, pede [SyncResult.RETRY] se algo transitorio (rede/5xx) precisa ser
+ * reprocessado.
  */
 class CalendarSyncEngine(
     private val api: CalendarApi,
     private val eventDao: EventDao,
     private val pendingDao: PendingOperationDao,
     private val authClient: CalendarAuthClient,
+    private val tokenStore: SyncTokenStore,
 ) {
     private enum class Outcome { DONE, RETRY, FAILED }
 
     suspend fun sync(): SyncResult {
-        // Sem token (desconectado ou consentimento pendente): nada a enviar.
+        // Sem token (desconectado ou consentimento pendente): nada a sincronizar.
         // Evita queimar tentativas com 401 quando o usuario nao esta conectado.
         if (authClient.peekAccessToken() == null) return SyncResult.SUCCESS
 
@@ -43,6 +54,8 @@ class CalendarSyncEngine(
         for (op in pendingDao.getAll()) {
             if (process(op) == Outcome.RETRY) needsRetry = true
         }
+        // Pull depois do push: aplica no local o estado mais recente do Google.
+        if (pull()) needsRetry = true
         return if (needsRetry) SyncResult.RETRY else SyncResult.SUCCESS
     }
 
@@ -130,6 +143,96 @@ class CalendarSyncEngine(
         }
     }
 
+    // --- Pull incremental ---
+
+    /**
+     * Busca as mudancas do Google e aplica no local. Incremental via syncToken;
+     * sem token (1a vez), full sync limitado a [PULL_PAST_DAYS] no passado. Pagina
+     * por nextPageToken e guarda o nextSyncToken ao fim. Retorna true se houve
+     * falha transitoria (rede/5xx) a reprocessar.
+     */
+    private suspend fun pull(): Boolean {
+        var token = tokenStore.getSyncToken()
+        var pageToken: String? = null
+        var resetOnce = false
+        while (true) {
+            val response = try {
+                if (token != null) {
+                    api.listEvents(syncToken = token, pageToken = pageToken)
+                } else {
+                    api.listEvents(timeMin = fullSyncTimeMin(), pageToken = pageToken, showDeleted = false)
+                }
+            } catch (e: HttpException) {
+                // syncToken expirado (410): limpa e recomeca em full sync, uma vez.
+                if (e.code() == HTTP_GONE && token != null && !resetOnce) {
+                    tokenStore.clearSyncToken()
+                    token = null
+                    pageToken = null
+                    resetOnce = true
+                    continue
+                }
+                return e.code() in 500..599
+            } catch (e: IOException) {
+                return true
+            }
+
+            response.items.forEach { applyRemote(it) }
+
+            val next = response.nextPageToken
+            if (next != null) {
+                pageToken = next
+                continue
+            }
+            response.nextSyncToken?.let { tokenStore.setSyncToken(it) }
+            return false
+        }
+    }
+
+    /**
+     * Aplica um evento vindo do Google no banco local. Nunca sobrescreve
+     * alteracoes locais pendentes nem um conflito ja sinalizado: nesses casos
+     * marca/mantem [SyncState.CONFLICT] para resolucao posterior.
+     */
+    private suspend fun applyRemote(dto: GoogleEventDto) {
+        val externalId = dto.id ?: return
+        val local = eventDao.getByExternalId(externalId)
+
+        // Conflito ja sinalizado: aguarda resolucao, nao mexe.
+        if (local != null && local.syncState == SyncState.CONFLICT.name) return
+
+        if (dto.isCancelled) {
+            if (local == null) return
+            if (local.syncState != SyncState.SYNCED.name) {
+                // Editado localmente e excluido no Google: conflito.
+                eventDao.markSyncState(local.id, SyncState.CONFLICT.name)
+            } else {
+                pendingDao.deleteByEventId(local.id)
+                eventDao.hardDelete(local.id)
+            }
+            return
+        }
+
+        if (local == null) {
+            // Evento novo do Google.
+            eventDao.upsert(EventEntity.fromDomain(dto.toDomain()))
+            return
+        }
+        // Sem mudanca remota (mesmo etag): nada a fazer.
+        if (dto.etag != null && dto.etag == local.etag) return
+        if (local.syncState != SyncState.SYNCED.name) {
+            // Mudanca local pendente + mudanca remota: conflito.
+            eventDao.markSyncState(local.id, SyncState.CONFLICT.name)
+            return
+        }
+        // Linha sincronizada sem mudanca local: o Google vence. Preserva id e
+        // origem locais; o resto vem do remoto.
+        val merged = dto.toDomain(localId = local.id).copy(source = local.source)
+        eventDao.upsert(EventEntity.fromDomain(merged))
+    }
+
+    private fun fullSyncTimeMin(): String =
+        Instant.now().minus(Duration.ofDays(PULL_PAST_DAYS)).toString()
+
     private suspend fun discard(op: PendingOperationEntity): Outcome {
         pendingDao.deleteByEventId(op.eventId)
         return Outcome.DONE
@@ -150,5 +253,9 @@ class CalendarSyncEngine(
         const val HTTP_PRECONDITION_FAILED = 412
         const val HTTP_NOT_FOUND = 404
         const val HTTP_GONE = 410
+
+        // Janela do full sync inicial: eventos a partir de N dias atras (eventos
+        // futuros nao tem limite superior).
+        const val PULL_PAST_DAYS = 7L
     }
 }
