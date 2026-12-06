@@ -12,6 +12,7 @@ import com.deskhub.app.core.sync.SyncScheduler
 import com.deskhub.app.data.calendar.CalendarApi
 import com.deskhub.app.data.calendar.CalendarAuthInterceptor
 import com.deskhub.app.data.calendar.auth.CalendarAuthClient
+import com.deskhub.app.data.calendar.sync.CalendarConflictResolver
 import com.deskhub.app.data.calendar.sync.CalendarSyncEngine
 import com.deskhub.app.data.calendar.sync.WorkManagerSyncScheduler
 import com.deskhub.app.data.calendar.auth.CalendarConnectionStore
@@ -101,6 +102,14 @@ class ServiceLocator(context: Context) {
         database.pendingOperationDao(),
         calendarAuthClient,
         preferencesRepository,
+    )
+
+    // Resolucao manual de conflitos (acionada pela UI de Settings).
+    val calendarConflictResolver: CalendarConflictResolver = CalendarConflictResolver(
+        calendarApi,
+        database.eventDao(),
+        database.pendingOperationDao(),
+        syncScheduler,
     )
 
     private val weatherApi: WeatherApi = Retrofit.Builder()

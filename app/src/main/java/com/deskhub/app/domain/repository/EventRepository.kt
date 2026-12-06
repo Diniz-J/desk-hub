@@ -15,4 +15,7 @@ interface EventRepository {
 
     /** Quantidade de eventos em conflito (divergencia local x Google) a resolver. */
     fun observeConflictCount(): Flow<Int>
+
+    /** Eventos em conflito, para a UI de resolucao. */
+    fun observeConflicts(): Flow<List<CalendarEvent>>
 }

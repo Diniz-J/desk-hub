@@ -59,6 +59,9 @@ class FakeEventDao : EventDao {
 
     override fun observeConflictCount(): Flow<Int> =
         flowOf(rows.values.count { it.syncState == "CONFLICT" })
+
+    override fun observeConflicts(): Flow<List<EventEntity>> =
+        flowOf(rows.values.filter { it.syncState == "CONFLICT" }.sortedBy { it.startAt })
 }
 
 /**

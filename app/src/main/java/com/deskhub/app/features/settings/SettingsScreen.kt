@@ -53,6 +53,7 @@ fun SettingsScreen(serviceLocator: ServiceLocator, modifier: Modifier = Modifier
             serviceLocator.calendarAuthClient,
             serviceLocator.eventRepository,
             serviceLocator.syncScheduler,
+            serviceLocator.calendarConflictResolver,
         ),
     )
     val prefs by vm.preferences.collectAsStateWithLifecycle()
@@ -83,6 +84,8 @@ fun SettingsScreen(serviceLocator: ServiceLocator, modifier: Modifier = Modifier
         onConnectCalendar = vm::connectCalendar,
         onDisconnectCalendar = vm::disconnectCalendar,
         onSyncNow = vm::syncNow,
+        onKeepLocal = vm::keepLocalVersion,
+        onKeepGoogle = vm::keepGoogleVersion,
         modifier = modifier,
     )
 }
@@ -99,6 +102,8 @@ fun SettingsContent(
     onConnectCalendar: () -> Unit,
     onDisconnectCalendar: () -> Unit,
     onSyncNow: () -> Unit,
+    onKeepLocal: (Long) -> Unit,
+    onKeepGoogle: (Long) -> Unit,
     modifier: Modifier = Modifier,
 ) {
     val colors = DeskHubTheme.colors
@@ -141,6 +146,8 @@ fun SettingsContent(
             onConnect = onConnectCalendar,
             onDisconnect = onDisconnectCalendar,
             onSyncNow = onSyncNow,
+            onKeepLocal = onKeepLocal,
+            onKeepGoogle = onKeepGoogle,
         )
 
         Spacer(Modifier.height(spacing.xl))
@@ -270,6 +277,8 @@ private fun CalendarSection(
     onConnect: () -> Unit,
     onDisconnect: () -> Unit,
     onSyncNow: () -> Unit,
+    onKeepLocal: (Long) -> Unit,
+    onKeepGoogle: (Long) -> Unit,
 ) {
     val colors = DeskHubTheme.colors
     val typography = DeskHubTheme.typography
@@ -293,15 +302,6 @@ private fun CalendarSection(
         Text(syncStatus, style = typography.bodySmall, color = colors.textMuted)
     }
 
-    if (state.conflictCount > 0) {
-        Spacer(Modifier.height(spacing.xs))
-        Text(
-            text = "${state.conflictCount} event(s) in conflict need attention",
-            style = typography.bodySmall,
-            color = colors.textSecondary,
-        )
-    }
-
     state.error?.let { message ->
         Spacer(Modifier.height(spacing.xs))
         Text(message, style = typography.bodySmall, color = colors.textSecondary)
@@ -319,6 +319,46 @@ private fun CalendarSection(
                 enabled = !state.connecting,
                 onClick = onConnect,
             )
+        }
+    }
+
+    if (state.conflicts.isNotEmpty()) {
+        Spacer(Modifier.height(spacing.md))
+        Text(
+            text = "${state.conflicts.size} event(s) in conflict — pick which version to keep:",
+            style = typography.bodySmall,
+            color = colors.textSecondary,
+        )
+        state.conflicts.forEach { event ->
+            ConflictRow(
+                event = event,
+                onKeepLocal = { onKeepLocal(event.id) },
+                onKeepGoogle = { onKeepGoogle(event.id) },
+            )
+        }
+    }
+}
+
+@Composable
+private fun ConflictRow(
+    event: com.deskhub.app.domain.model.CalendarEvent,
+    onKeepLocal: () -> Unit,
+    onKeepGoogle: () -> Unit,
+) {
+    val colors = DeskHubTheme.colors
+    val typography = DeskHubTheme.typography
+    val spacing = DeskHubTheme.spacing
+
+    Column(modifier = Modifier.padding(top = spacing.sm)) {
+        Text(
+            text = event.title.ifBlank { "(untitled)" },
+            style = typography.body,
+            color = colors.textPrimary,
+        )
+        Spacer(Modifier.height(spacing.xs))
+        Row(horizontalArrangement = Arrangement.spacedBy(spacing.sm)) {
+            PillButton(label = "Keep mine", filled = true, onClick = onKeepLocal)
+            PillButton(label = "Keep Google's", filled = false, onClick = onKeepGoogle)
         }
     }
 }
