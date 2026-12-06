@@ -9,4 +9,10 @@ interface EventRepository {
     fun observeUpcoming(from: Instant): Flow<List<CalendarEvent>>
     suspend fun upsert(event: CalendarEvent): Long
     suspend fun delete(id: Long)
+
+    /** Quantidade de mudancas locais aguardando sincronizacao com o Google. */
+    fun observePendingCount(): Flow<Int>
+
+    /** Quantidade de eventos em conflito (divergencia local x Google) a resolver. */
+    fun observeConflictCount(): Flow<Int>
 }

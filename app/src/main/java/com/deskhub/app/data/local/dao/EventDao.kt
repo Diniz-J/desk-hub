@@ -36,4 +36,7 @@ interface EventDao {
 
     @Query("DELETE FROM events WHERE id = :id")
     suspend fun hardDelete(id: Long)
+
+    @Query("SELECT COUNT(*) FROM events WHERE syncState = 'CONFLICT'")
+    fun observeConflictCount(): Flow<Int>
 }
