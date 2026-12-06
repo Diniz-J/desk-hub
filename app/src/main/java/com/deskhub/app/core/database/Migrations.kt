@@ -9,8 +9,10 @@ import androidx.sqlite.db.SupportSQLiteDatabase
  * Acrescenta a "events" os campos de fuso, dia inteiro, ETag, estado de
  * sincronizacao e hora da ultima alteracao local, e cria a fila persistente
  * "pending_operations". Migracao nao destrutiva: os eventos locais existentes
- * sao preservados e marcados como PENDING_CREATE, para subirem ao Google na
- * primeira sincronizacao apos a conta ser conectada.
+ * sao preservados e marcados como PENDING_CREATE, e para cada um e enfileirada
+ * uma operacao CREATE — o push so drena "pending_operations", entao sem essa
+ * fila os eventos antigos nunca subiriam ao Google. Eventos ja vinculados
+ * (com externalId) ficam como SYNCED e nao sao reenfileirados.
  */
 val MIGRATION_2_3 = object : Migration(2, 3) {
     override fun migrate(db: SupportSQLiteDatabase) {
@@ -21,6 +23,8 @@ val MIGRATION_2_3 = object : Migration(2, 3) {
         db.execSQL("ALTER TABLE events ADD COLUMN updatedAt INTEGER NOT NULL DEFAULT 0")
         // Carimba os eventos ja existentes com o instante da migracao.
         db.execSQL("UPDATE events SET updatedAt = CAST(strftime('%s', 'now') AS INTEGER) * 1000")
+        // Eventos ja vinculados ao Google (tem externalId) ja estao sincronizados.
+        db.execSQL("UPDATE events SET syncState = 'SYNCED' WHERE externalId IS NOT NULL")
         db.execSQL("CREATE INDEX IF NOT EXISTS index_events_syncState ON events(syncState)")
 
         db.execSQL(
@@ -41,6 +45,16 @@ val MIGRATION_2_3 = object : Migration(2, 3) {
         db.execSQL(
             "CREATE UNIQUE INDEX IF NOT EXISTS index_pending_operations_eventId " +
                 "ON pending_operations(eventId)",
+        )
+        // Enfileira um CREATE para cada evento local ainda nao enviado ao Google.
+        // Cumpre a intencao da migracao: esses eventos sobem na primeira
+        // sincronizacao apos a conta ser conectada.
+        db.execSQL(
+            """
+            INSERT INTO pending_operations (eventId, type, externalId, state, createdAt)
+            SELECT id, 'CREATE', NULL, 'PENDING', CAST(strftime('%s', 'now') AS INTEGER) * 1000
+            FROM events WHERE externalId IS NULL
+            """.trimIndent(),
         )
     }
 }
