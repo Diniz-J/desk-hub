@@ -6,6 +6,8 @@ import com.deskhub.app.core.connectivity.ConnectivityObserver
 import com.deskhub.app.core.connectivity.NetworkConnectivityObserver
 import com.deskhub.app.core.database.DeskHubDatabase
 import com.deskhub.app.core.datastore.PreferencesRepository
+import com.deskhub.app.data.calendar.CalendarApi
+import com.deskhub.app.data.calendar.CalendarAuthInterceptor
 import com.deskhub.app.data.calendar.auth.CalendarAuthClient
 import com.deskhub.app.data.calendar.auth.CalendarConnectionStore
 import com.deskhub.app.data.calendar.auth.GoogleCalendarAuthClient
@@ -60,6 +62,21 @@ class ServiceLocator(context: Context) {
     private val json = Json { ignoreUnknownKeys = true }
     private val jsonConverter = json.asConverterFactory("application/json".toMediaType())
 
+    // Cliente REST da Google Calendar API v3. OkHttp proprio injeta o Bearer da
+    // conta Google (o interceptor peek o token a cada chamada) e reusa o
+    // jsonConverter. Ainda nao consumido por repositorio — o CRUD local-first e
+    // o sync vem nas proximas etapas.
+    val calendarApi: CalendarApi = Retrofit.Builder()
+        .baseUrl(GOOGLE_CALENDAR_BASE_URL)
+        .client(
+            OkHttpClient.Builder()
+                .addInterceptor(CalendarAuthInterceptor(calendarAuthClient))
+                .build(),
+        )
+        .addConverterFactory(jsonConverter)
+        .build()
+        .create(CalendarApi::class.java)
+
     private val weatherApi: WeatherApi = Retrofit.Builder()
         .baseUrl(WeatherApi.BASE_URL)
         .addConverterFactory(jsonConverter)
@@ -110,4 +127,8 @@ class ServiceLocator(context: Context) {
         clientId = BuildConfig.SPOTIFY_CLIENT_ID,
         redirectUri = BuildConfig.SPOTIFY_REDIRECT_URI,
     )
+
+    private companion object {
+        const val GOOGLE_CALENDAR_BASE_URL = "https://www.googleapis.com/calendar/v3/"
+    }
 }
