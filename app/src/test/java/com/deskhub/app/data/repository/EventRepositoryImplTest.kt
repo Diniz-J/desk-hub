@@ -21,7 +21,8 @@ class EventRepositoryImplTest {
 
     private val eventDao = FakeEventDao()
     private val pendingDao = FakePendingOperationDao()
-    private val repo = EventRepositoryImpl(eventDao, pendingDao, DirectTransactionRunner())
+    private val scheduler = RecordingSyncScheduler()
+    private val repo = EventRepositoryImpl(eventDao, pendingDao, DirectTransactionRunner(), scheduler)
 
     private fun newEvent() = CalendarEvent(
         title = "Reuniao",
@@ -57,6 +58,8 @@ class EventRepositoryImplTest {
         assertEquals(SyncOperationType.CREATE.name, op.type)
         assertNull(op.externalId)
         assertEquals(PendingState.PENDING.name, op.state)
+        // A mutacao local pede uma passada de sincronizacao.
+        assertEquals(1, scheduler.requests)
     }
 
     @Test

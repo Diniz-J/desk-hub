@@ -1,6 +1,7 @@
 package com.deskhub.app.data.repository
 
 import com.deskhub.app.core.database.TransactionRunner
+import com.deskhub.app.core.sync.SyncScheduler
 import com.deskhub.app.data.local.dao.EventDao
 import com.deskhub.app.data.local.dao.PendingOperationDao
 import com.deskhub.app.data.local.entity.EventEntity
@@ -27,6 +28,7 @@ class EventRepositoryImpl(
     private val eventDao: EventDao,
     private val pendingOperationDao: PendingOperationDao,
     private val transaction: TransactionRunner,
+    private val syncScheduler: SyncScheduler,
 ) : EventRepository {
 
     override fun observeAll(): Flow<List<CalendarEvent>> =
@@ -35,37 +37,44 @@ class EventRepositoryImpl(
     override fun observeUpcoming(from: Instant): Flow<List<CalendarEvent>> =
         eventDao.observeUpcoming(from.toEpochMilli()).map { rows -> rows.map(EventEntity::toDomain) }
 
-    override suspend fun upsert(event: CalendarEvent): Long = transaction {
-        val isNew = event.id == 0L
-        val existingOp = if (isNew) null else pendingOperationDao.getByEventId(event.id)
-        // Se ja ha um CREATE pendente, o Google ainda nao conhece o evento: a
-        // edicao continua sendo um CREATE (coalescido), nunca um UPDATE.
-        val pendingCreate = existingOp?.type == SyncOperationType.CREATE.name
+    override suspend fun upsert(event: CalendarEvent): Long {
+        val eventId = transaction {
+            val isNew = event.id == 0L
+            val existingOp = if (isNew) null else pendingOperationDao.getByEventId(event.id)
+            // Se ja ha um CREATE pendente, o Google ainda nao conhece o evento: a
+            // edicao continua sendo um CREATE (coalescido), nunca um UPDATE.
+            val pendingCreate = existingOp?.type == SyncOperationType.CREATE.name
 
-        val syncState = if (isNew || pendingCreate) SyncState.PENDING_CREATE else SyncState.PENDING_UPDATE
-        val stored = event.copy(syncState = syncState, updatedAt = Instant.now())
-        val eventId = eventDao.upsert(EventEntity.fromDomain(stored)).takeIf { isNew } ?: event.id
+            val syncState = if (isNew || pendingCreate) SyncState.PENDING_CREATE else SyncState.PENDING_UPDATE
+            val stored = event.copy(syncState = syncState, updatedAt = Instant.now())
+            val id = eventDao.upsert(EventEntity.fromDomain(stored)).takeIf { isNew } ?: event.id
 
-        val type = if (isNew || pendingCreate) SyncOperationType.CREATE else SyncOperationType.UPDATE
-        enqueue(eventId, type, event.externalId, existingOp)
-        eventId
+            val type = if (isNew || pendingCreate) SyncOperationType.CREATE else SyncOperationType.UPDATE
+            enqueue(id, type, event.externalId, existingOp)
+            id
+        }
+        syncScheduler.requestSync()
+        return eventId
     }
 
-    override suspend fun delete(id: Long): Unit = transaction {
-        val event = eventDao.getById(id) ?: return@transaction
-        val existingOp = pendingOperationDao.getByEventId(id)
-        val neverSynced = event.externalId == null || existingOp?.type == SyncOperationType.CREATE.name
+    override suspend fun delete(id: Long) {
+        transaction {
+            val event = eventDao.getById(id) ?: return@transaction
+            val existingOp = pendingOperationDao.getByEventId(id)
+            val neverSynced = event.externalId == null || existingOp?.type == SyncOperationType.CREATE.name
 
-        if (neverSynced) {
-            // Nunca chegou ao Google: descarta a operacao pendente e apaga a linha.
-            pendingOperationDao.deleteByEventId(id)
-            eventDao.hardDelete(id)
-        } else {
-            // Vinculado ao Google: soft-delete. A linha fica fora da UI, mas e
-            // preservada ate o Google confirmar a exclusao.
-            eventDao.markSyncState(id, SyncState.PENDING_DELETE.name)
-            enqueue(id, SyncOperationType.DELETE, event.externalId, existingOp)
+            if (neverSynced) {
+                // Nunca chegou ao Google: descarta a operacao pendente e apaga a linha.
+                pendingOperationDao.deleteByEventId(id)
+                eventDao.hardDelete(id)
+            } else {
+                // Vinculado ao Google: soft-delete. A linha fica fora da UI, mas e
+                // preservada ate o Google confirmar a exclusao.
+                eventDao.markSyncState(id, SyncState.PENDING_DELETE.name)
+                enqueue(id, SyncOperationType.DELETE, event.externalId, existingOp)
+            }
         }
+        syncScheduler.requestSync()
     }
 
     // Enfileira (ou substitui, via indice unico de eventId no DAO) a operacao

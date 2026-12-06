@@ -1,6 +1,7 @@
 package com.deskhub.app.data.repository
 
 import com.deskhub.app.core.database.TransactionRunner
+import com.deskhub.app.core.sync.SyncScheduler
 import com.deskhub.app.data.local.dao.EventDao
 import com.deskhub.app.data.local.dao.PendingOperationDao
 import com.deskhub.app.data.local.entity.EventEntity
@@ -11,6 +12,16 @@ import kotlinx.coroutines.flow.flowOf
 /** Runner pass-through: executa o bloco sem transacao real (teste em JVM). */
 class DirectTransactionRunner : TransactionRunner {
     override suspend fun <T> invoke(block: suspend () -> T): T = block()
+}
+
+/** Scheduler que so conta os pedidos de sync, sem WorkManager. */
+class RecordingSyncScheduler : SyncScheduler {
+    var requests = 0
+        private set
+
+    override fun requestSync() {
+        requests++
+    }
 }
 
 /**

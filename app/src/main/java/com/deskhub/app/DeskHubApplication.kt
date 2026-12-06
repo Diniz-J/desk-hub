@@ -5,6 +5,10 @@ import com.deskhub.app.di.ServiceLocator
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.filter
+import kotlinx.coroutines.flow.onEach
+import kotlinx.coroutines.flow.launchIn
 
 /**
  * Application entry point. Owns the single [ServiceLocator] instance so
@@ -23,5 +27,15 @@ class DeskHubApplication : Application() {
     override fun onCreate() {
         super.onCreate()
         serviceLocator = ServiceLocator(this)
+
+        // Dispara a sincronizacao do Calendar na abertura e sempre que a
+        // conectividade voltar (disparo oportunista). O WorkManager coalesce os
+        // pedidos e so roda quando ha rede.
+        serviceLocator.syncScheduler.requestSync()
+        serviceLocator.connectivityObserver.isOnline
+            .distinctUntilChanged()
+            .filter { online -> online }
+            .onEach { serviceLocator.syncScheduler.requestSync() }
+            .launchIn(applicationScope)
     }
 }
