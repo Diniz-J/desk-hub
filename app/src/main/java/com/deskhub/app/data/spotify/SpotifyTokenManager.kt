@@ -25,8 +25,6 @@ class SpotifyTokenManager(
     private val _connected = MutableStateFlow(storage.refreshToken != null)
     val connected: StateFlow<Boolean> = _connected.asStateFlow()
 
-    fun isConnected(): Boolean = storage.refreshToken != null
-
     /** Persiste os tokens recebidos; mantem o refresh anterior se nao vier novo. */
     fun saveTokens(response: com.deskhub.app.data.spotify.dto.TokenResponseDto) {
         storage.accessToken = response.accessToken

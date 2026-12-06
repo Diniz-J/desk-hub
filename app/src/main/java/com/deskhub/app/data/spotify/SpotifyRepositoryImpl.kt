@@ -4,16 +4,20 @@ import com.deskhub.app.data.spotify.dto.DeviceDto
 import com.deskhub.app.data.spotify.dto.PlaybackDto
 import com.deskhub.app.data.spotify.dto.TrackDto
 import com.deskhub.app.data.spotify.dto.TransferPlaybackBody
+import com.deskhub.app.domain.spotify.PlaybackContent
 import com.deskhub.app.domain.spotify.PlaybackDevice
 import com.deskhub.app.domain.spotify.PlaybackQueue
 import com.deskhub.app.domain.spotify.PlaybackState
 import com.deskhub.app.domain.spotify.PlaybackStatus
 import com.deskhub.app.domain.spotify.QueueTrack
+import com.deskhub.app.domain.spotify.SpotifyAuthError
+import com.deskhub.app.domain.spotify.SpotifyError
 import com.deskhub.app.domain.spotify.SpotifyRepository
 import com.deskhub.app.domain.spotify.TrackInfo
+import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
 import retrofit2.Response
-import java.io.IOException
 import java.net.URLDecoder
 import kotlin.coroutines.cancellation.CancellationException
 
@@ -31,9 +35,16 @@ class SpotifyRepositoryImpl(
     private val redirectUri: String,
 ) : SpotifyRepository {
 
+    override val isConfigured: Boolean = clientId.isNotBlank()
+
     override val connected: StateFlow<Boolean> = tokenManager.connected
 
+    private val _authError = MutableStateFlow<SpotifyAuthError?>(null)
+    override val authError: StateFlow<SpotifyAuthError?> = _authError.asStateFlow()
+
     override suspend fun createAuthorizationUrl(): String {
+        // Tentativa nova: o motivo da anterior deixa de interessar.
+        _authError.value = null
         val verifier = SpotifyPkce.generateCodeVerifier()
         val state = SpotifyPkce.generateState()
         storage.pendingCodeVerifier = verifier
@@ -47,7 +58,16 @@ class SpotifyRepositoryImpl(
         )
     }
 
-    override suspend fun completeAuthorization(callbackUri: String): Result<Unit> = runCatchingSpotify {
+    override suspend fun completeAuthorization(callbackUri: String): Result<Unit> =
+        runCatchingSpotify { authorize(callbackUri) }
+            .onFailure { failure ->
+                // Callback de outra origem (AuthFailure ausente) nao vira recado
+                // na tela: nao e o fluxo do usuario.
+                (failure as? AuthFailure)?.let { _authError.value = it.reason }
+            }
+            .onSuccess { _authError.value = null }
+
+    private suspend fun authorize(callbackUri: String) {
         val params = parseQuery(callbackUri)
 
         // O state vem primeiro, inclusive antes de olhar "error": a Activity de
@@ -61,9 +81,13 @@ class SpotifyRepositoryImpl(
         // Daqui em diante o callback e nosso. state e code_verifier sao de uso
         // unico: saem do disco qualquer que seja o desfecho.
         try {
-            params["error"]?.let { error("Autorizacao negada: $it") }
-            val code = params["code"]?.takeIf { it.isNotBlank() } ?: error("Callback sem code")
-            val verifier = storage.pendingCodeVerifier ?: error("code_verifier ausente")
+            params["error"]?.let {
+                throw AuthFailure(SpotifyAuthError.Denied, "Autorizacao negada: $it")
+            }
+            val code = params["code"]?.takeIf { it.isNotBlank() }
+                ?: throw AuthFailure(SpotifyAuthError.ExchangeFailed, "Callback sem code")
+            val verifier = storage.pendingCodeVerifier
+                ?: throw AuthFailure(SpotifyAuthError.ExchangeFailed, "code_verifier ausente")
 
             val response = authApi.exchangeCode(
                 code = code,
@@ -72,6 +96,14 @@ class SpotifyRepositoryImpl(
                 codeVerifier = verifier,
             )
             tokenManager.saveTokens(response)
+        } catch (e: AuthFailure) {
+            throw e
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Throwable) {
+            // Rede fora, client id invalido, code expirado: para o usuario e a
+            // mesma coisa - a troca nao aconteceu.
+            throw AuthFailure(SpotifyAuthError.ExchangeFailed, "Troca do code falhou", e)
         } finally {
             storage.pendingState = null
             storage.pendingCodeVerifier = null
@@ -120,8 +152,15 @@ class SpotifyRepositoryImpl(
         if (!response.isSuccessful) throw httpError(response)
     }
 
-    private fun httpError(response: Response<*>): IOException =
-        IOException("Spotify respondeu ${response.code()}")
+    private fun httpError(response: Response<*>): SpotifyError =
+        SpotifyError.fromHttpCode(response.code())
+
+    /** Falha dentro do fluxo de autorizacao do proprio usuario. */
+    private class AuthFailure(
+        val reason: SpotifyAuthError,
+        message: String,
+        cause: Throwable? = null,
+    ) : Exception(message, cause)
 }
 
 // Como no clima: re-lanca CancellationException para nao quebrar o cancelamento
@@ -157,13 +196,25 @@ private fun PlaybackDto.toDomain(): PlaybackState? {
         status = if (isPlaying) PlaybackStatus.Playing else PlaybackStatus.Paused,
         progressMs = progressMs ?: 0L,
         device = device?.toDomain(),
+        content = currentlyPlayingType.toContent(),
     )
+}
+
+private fun String?.toContent(): PlaybackContent = when (this) {
+    "track" -> PlaybackContent.Track
+    "episode" -> PlaybackContent.Episode
+    "ad" -> PlaybackContent.Ad
+    // null/"unknown": o Spotify nem sempre preenche o campo. Tratar como faixa
+    // mostraria metadados que podem nao existir, dai o estado proprio.
+    else -> PlaybackContent.Unknown
 }
 
 private fun TrackDto.toTrackInfo(): TrackInfo = TrackInfo(
     id = id,
     title = name,
-    artists = artists.joinToString(", ") { it.name }.ifBlank { "Unknown artist" },
+    // Sem fallback inventado: podcast e anuncio nao tem artista, e a UI sabe
+    // omitir a linha vazia.
+    artists = artists.joinToString(", ") { it.name },
     album = album?.name.orEmpty(),
     // O Spotify devolve as imagens da maior para a menor; a primeira e a capa cheia.
     albumArtUrl = album?.images?.firstOrNull()?.url,
@@ -173,7 +224,7 @@ private fun TrackDto.toTrackInfo(): TrackInfo = TrackInfo(
 private fun TrackDto.toQueueTrack(): QueueTrack = QueueTrack(
     id = id,
     title = name,
-    artists = artists.joinToString(", ") { it.name }.ifBlank { "Unknown artist" },
+    artists = artists.joinToString(", ") { it.name },
     albumArtUrl = album?.images?.firstOrNull()?.url,
 )
 

@@ -6,26 +6,41 @@ import androidx.lifecycle.viewModelScope
 import com.deskhub.app.domain.spotify.PlaybackDevice
 import com.deskhub.app.domain.spotify.PlaybackQueue
 import com.deskhub.app.domain.spotify.PlaybackState
+import com.deskhub.app.domain.spotify.SpotifyAuthError
+import com.deskhub.app.domain.spotify.SpotifyError
 import com.deskhub.app.domain.spotify.SpotifyRepository
 import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.async
 import kotlinx.coroutines.channels.awaitClose
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableSharedFlow
+import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.channelFlow
+import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 
+/**
+ * Recado passageiro sobre o ultimo comando. Comando que falha em silencio e
+ * indistinguivel de comando ignorado: o usuario aperta play e nada acontece.
+ */
+enum class SpotifyNotice { NoActiveDevice, NotAllowed, RateLimited, Failed }
+
 /** Estado da aba Spotify. Cobre os estados de conexao e de reproducao. */
 sealed interface SpotifyUiState {
-    data object Disconnected : SpotifyUiState
+    /** Build sem SPOTIFY_CLIENT_ID: nao ha OAuth possivel. */
+    data object NotConfigured : SpotifyUiState
+
+    /** [error] explica a tentativa anterior, quando houve uma. */
+    data class Disconnected(val error: SpotifyAuthError? = null) : SpotifyUiState
     data object Loading : SpotifyUiState
     data object Idle : SpotifyUiState
     data object Unavailable : SpotifyUiState
@@ -35,6 +50,7 @@ sealed interface SpotifyUiState {
         val progressMs: Long,
         val devices: List<PlaybackDevice>,
         val queue: PlaybackQueue,
+        val notice: SpotifyNotice? = null,
     ) : SpotifyUiState
 }
 
@@ -43,14 +59,31 @@ class SpotifyViewModel(
     private val repository: SpotifyRepository,
 ) : ViewModel() {
 
-    // Pede uma reconsulta imediata apos um comando, sem esperar o proximo poll.
+    // Pede uma reconsulta apos um comando, sem esperar o proximo poll.
     private val refreshSignal = MutableSharedFlow<Unit>(extraBufferCapacity = 1)
 
-    val state: StateFlow<SpotifyUiState> = repository.connected
-        .flatMapLatest { connected ->
-            if (!connected) flowOf(SpotifyUiState.Disconnected) else playbackFlow()
+    private val notice = MutableStateFlow<SpotifyNotice?>(null)
+    private var noticeJob: Job? = null
+
+    private val connectionFlow: Flow<SpotifyUiState> =
+        if (!repository.isConfigured) {
+            flowOf(SpotifyUiState.NotConfigured)
+        } else {
+            repository.connected.flatMapLatest { connected ->
+                if (!connected) flowOf(SpotifyUiState.Disconnected()) else playbackFlow()
+            }
         }
-        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000L), SpotifyUiState.Loading)
+
+    val state: StateFlow<SpotifyUiState> =
+        combine(connectionFlow, notice, repository.authError) { base, pending, authError ->
+            when (base) {
+                is SpotifyUiState.Active -> base.copy(notice = pending)
+                // O erro vem de fora da aba (o OAuth termina no navegador),
+                // entao se junta ao estado aqui em vez de dentro do fluxo.
+                is SpotifyUiState.Disconnected -> SpotifyUiState.Disconnected(authError)
+                else -> base
+            }
+        }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000L), SpotifyUiState.Loading)
 
     /**
      * Emite o estado da reproducao. A rede e consultada a cada [POLL_MS], mas a
@@ -128,9 +161,30 @@ class SpotifyViewModel(
 
     private inline fun command(crossinline block: suspend () -> Result<Unit>) {
         viewModelScope.launch {
-            block()
+            block().onFailure { showNotice(it.toNotice()) }
+            // O estado do player e eventualmente consistente: ler na hora
+            // costuma devolver o estado anterior e faz a UI piscar de volta
+            // (play vira pause por alguns segundos).
+            delay(COMMAND_SETTLE_MS)
             refreshSignal.emit(Unit)
         }
+    }
+
+    /** Mostra o recado e o retira sozinho - nao ha gesto de dispensar na mesa. */
+    private fun showNotice(value: SpotifyNotice) {
+        noticeJob?.cancel()
+        noticeJob = viewModelScope.launch {
+            notice.value = value
+            delay(NOTICE_MS)
+            notice.value = null
+        }
+    }
+
+    private fun Throwable.toNotice(): SpotifyNotice = when (this) {
+        is SpotifyError.NoActiveDevice -> SpotifyNotice.NoActiveDevice
+        is SpotifyError.NotAllowed -> SpotifyNotice.NotAllowed
+        is SpotifyError.RateLimited -> SpotifyNotice.RateLimited
+        else -> SpotifyNotice.Failed
     }
 
     private sealed interface Snapshot {
@@ -173,5 +227,9 @@ class SpotifyViewModel(
         // ja reduz a frequencia em segundo plano (para quando ninguem observa).
         const val POLL_MS = 5_000L
         const val PROGRESS_TICK_MS = 1_000L
+
+        // Folga para o Spotify registrar o comando antes da leitura seguinte.
+        const val COMMAND_SETTLE_MS = 400L
+        const val NOTICE_MS = 4_000L
     }
 }
