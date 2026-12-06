@@ -18,9 +18,15 @@ class DirectTransactionRunner : TransactionRunner {
 class RecordingSyncScheduler : SyncScheduler {
     var requests = 0
         private set
+    var periodicSchedules = 0
+        private set
 
     override fun requestSync() {
         requests++
+    }
+
+    override fun schedulePeriodicSync() {
+        periodicSchedules++
     }
 }
 
