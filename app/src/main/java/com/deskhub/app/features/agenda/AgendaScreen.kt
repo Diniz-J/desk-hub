@@ -23,13 +23,24 @@ import androidx.compose.material.icons.outlined.Add
 import androidx.compose.material.icons.outlined.CheckCircle
 import androidx.compose.material.icons.outlined.Delete
 import androidx.compose.material.icons.outlined.RadioButtonUnchecked
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.DatePicker
+import androidx.compose.material3.DatePickerDialog
+import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.OutlinedTextFieldDefaults
+import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
+import androidx.compose.material3.TimePicker
+import androidx.compose.material3.rememberDatePickerState
+import androidx.compose.material3.rememberTimePickerState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -43,7 +54,11 @@ import com.deskhub.app.core.design.DeskHubTheme
 import com.deskhub.app.di.ServiceLocator
 import com.deskhub.app.domain.model.CalendarEvent
 import com.deskhub.app.domain.model.Task
+import java.time.Instant
+import java.time.LocalDate
+import java.time.LocalTime
 import java.time.ZoneId
+import java.time.ZoneOffset
 import java.time.format.DateTimeFormatter
 import java.util.Locale
 
@@ -195,6 +210,9 @@ private fun Composer(
     val spacing = DeskHubTheme.spacing
     val typography = DeskHubTheme.typography
 
+    // Qual seletor de data/hora esta aberto (null = nenhum).
+    var picker by remember { mutableStateOf<EventPicker?>(null) }
+
     Column(
         modifier = Modifier
             .fillMaxWidth()
@@ -251,11 +269,29 @@ private fun Composer(
         )
 
         if (composing is Composing.NewEvent) {
-            Spacer(Modifier.height(spacing.xs))
-            Text(
-                text = "Scheduled one hour from now · one-hour block",
-                style = typography.label,
-                color = colors.textMuted,
+            Spacer(Modifier.height(spacing.sm))
+            Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth()) {
+                Text("All day", style = typography.body, color = colors.textPrimary, modifier = Modifier.weight(1f))
+                Switch(
+                    checked = composing.allDay,
+                    onCheckedChange = { checked -> onUpdate { (it as Composing.NewEvent).copy(allDay = checked) } },
+                )
+            }
+            DateTimeRow(
+                label = "Starts",
+                date = composing.startDate,
+                time = composing.startTime,
+                showTime = !composing.allDay,
+                onDateClick = { picker = EventPicker.StartDate },
+                onTimeClick = { picker = EventPicker.StartTime },
+            )
+            DateTimeRow(
+                label = "Ends",
+                date = composing.endDate,
+                time = composing.endTime,
+                showTime = !composing.allDay,
+                onDateClick = { picker = EventPicker.EndDate },
+                onTimeClick = { picker = EventPicker.EndTime },
             )
         }
 
@@ -265,6 +301,131 @@ private fun Composer(
             TextButton(onClick = onSave) { Text("Save", color = colors.accent) }
         }
     }
+
+    // Dialogos dos seletores. So existem quando se compoe um evento.
+    val event = composing as? Composing.NewEvent
+    if (event != null) {
+        when (picker) {
+            EventPicker.StartDate -> DatePickerModal(
+                initial = event.startDate,
+                onPick = { d ->
+                    // Mantem o fim coerente: nunca antes do inicio.
+                    onUpdate { (it as Composing.NewEvent).copy(startDate = d, endDate = if (it.endDate.isBefore(d)) d else it.endDate) }
+                    picker = null
+                },
+                onDismiss = { picker = null },
+            )
+            EventPicker.EndDate -> DatePickerModal(
+                initial = event.endDate,
+                onPick = { d -> onUpdate { (it as Composing.NewEvent).copy(endDate = d) }; picker = null },
+                onDismiss = { picker = null },
+            )
+            EventPicker.StartTime -> TimePickerModal(
+                initial = event.startTime,
+                onPick = { t -> onUpdate { (it as Composing.NewEvent).copy(startTime = t) }; picker = null },
+                onDismiss = { picker = null },
+            )
+            EventPicker.EndTime -> TimePickerModal(
+                initial = event.endTime,
+                onPick = { t -> onUpdate { (it as Composing.NewEvent).copy(endTime = t) }; picker = null },
+                onDismiss = { picker = null },
+            )
+            null -> Unit
+        }
+    }
+}
+
+/** Seletor de data/hora atualmente aberto no compositor de evento. */
+private enum class EventPicker { StartDate, StartTime, EndDate, EndTime }
+
+private val pickerDateFormat: DateTimeFormatter = DateTimeFormatter.ofPattern("EEE d MMM", Locale.getDefault())
+private val pickerTimeFormat: DateTimeFormatter = DateTimeFormatter.ofPattern("HH:mm", Locale.getDefault())
+
+@Composable
+private fun DateTimeRow(
+    label: String,
+    date: LocalDate,
+    time: LocalTime,
+    showTime: Boolean,
+    onDateClick: () -> Unit,
+    onTimeClick: () -> Unit,
+) {
+    val colors = DeskHubTheme.colors
+    val typography = DeskHubTheme.typography
+    val spacing = DeskHubTheme.spacing
+
+    Row(
+        verticalAlignment = Alignment.CenterVertically,
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(top = spacing.sm),
+    ) {
+        Text(label, style = typography.label, color = colors.textMuted, modifier = Modifier.width(52.dp))
+        Spacer(Modifier.width(spacing.sm))
+        PickerChip(text = date.format(pickerDateFormat), onClick = onDateClick, modifier = Modifier.weight(1f))
+        if (showTime) {
+            Spacer(Modifier.width(spacing.sm))
+            PickerChip(text = time.format(pickerTimeFormat), onClick = onTimeClick)
+        }
+    }
+}
+
+@Composable
+private fun PickerChip(text: String, onClick: () -> Unit, modifier: Modifier = Modifier) {
+    val colors = DeskHubTheme.colors
+    val typography = DeskHubTheme.typography
+    val spacing = DeskHubTheme.spacing
+
+    Text(
+        text = text,
+        style = typography.body,
+        color = colors.textPrimary,
+        modifier = modifier
+            .clip(RoundedCornerShape(10.dp))
+            .background(colors.surfaceMuted)
+            .clickable(onClick = onClick)
+            .padding(horizontal = spacing.md, vertical = spacing.sm),
+    )
+}
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun DatePickerModal(initial: LocalDate, onPick: (LocalDate) -> Unit, onDismiss: () -> Unit) {
+    val colors = DeskHubTheme.colors
+    // O DatePicker opera em millis UTC; converte LocalDate <-> UTC meia-noite.
+    val state = rememberDatePickerState(
+        initialSelectedDateMillis = initial.atStartOfDay(ZoneOffset.UTC).toInstant().toEpochMilli(),
+    )
+    DatePickerDialog(
+        onDismissRequest = onDismiss,
+        confirmButton = {
+            TextButton(onClick = {
+                state.selectedDateMillis?.let { onPick(Instant.ofEpochMilli(it).atZone(ZoneOffset.UTC).toLocalDate()) }
+            }) { Text("OK", color = colors.accent) }
+        },
+        dismissButton = {
+            TextButton(onClick = onDismiss) { Text("Cancel", color = colors.textMuted) }
+        },
+    ) {
+        DatePicker(state = state)
+    }
+}
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun TimePickerModal(initial: LocalTime, onPick: (LocalTime) -> Unit, onDismiss: () -> Unit) {
+    val colors = DeskHubTheme.colors
+    val state = rememberTimePickerState(initialHour = initial.hour, initialMinute = initial.minute, is24Hour = true)
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        confirmButton = {
+            TextButton(onClick = { onPick(LocalTime.of(state.hour, state.minute)) }) { Text("OK", color = colors.accent) }
+        },
+        dismissButton = {
+            TextButton(onClick = onDismiss) { Text("Cancel", color = colors.textMuted) }
+        },
+        text = { TimePicker(state = state) },
+    )
 }
 
 @Composable
