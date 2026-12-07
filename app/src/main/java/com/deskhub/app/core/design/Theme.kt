@@ -19,10 +19,16 @@ import androidx.compose.runtime.getValue
 fun DeskHubTheme(
     useDarkTheme: Boolean,
     palette: ColorPalette = ColorPalette.DEFAULT,
+    softLightBackground: Boolean = false,
     content: @Composable () -> Unit,
 ) {
     val scheme = palette.scheme()
-    val target = if (useDarkTheme) scheme.dark else scheme.light
+    // O fundo pastel so se aplica no modo claro; no escuro o fundo ja e suave.
+    val target = when {
+        useDarkTheme -> scheme.dark
+        softLightBackground -> scheme.light.toSoftLight()
+        else -> scheme.light
+    }
     val transition = tween<androidx.compose.ui.graphics.Color>(durationMillis = 900)
 
     val background by animateColorAsState(target.background, transition, label = "bg")

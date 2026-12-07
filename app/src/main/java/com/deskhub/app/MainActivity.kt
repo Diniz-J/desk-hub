@@ -18,6 +18,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
+import com.deskhub.app.core.datastore.BackgroundStyle
 import com.deskhub.app.core.datastore.ThemeMode
 import com.deskhub.app.core.datastore.UserPreferences
 import com.deskhub.app.core.design.DeskHubTheme
@@ -40,7 +41,11 @@ class MainActivity : ComponentActivity() {
             KeepScreenOn(enabled = prefs.keepScreenOn)
 
             val useDarkTheme = rememberResolvedDarkTheme(prefs)
-            DeskHubTheme(useDarkTheme = useDarkTheme, palette = prefs.palette) {
+            DeskHubTheme(
+                useDarkTheme = useDarkTheme,
+                palette = prefs.palette,
+                softLightBackground = prefs.backgroundStyle == BackgroundStyle.SOFT,
+            ) {
                 AppScaffold(
                     serviceLocator = serviceLocator,
                     modifier = Modifier

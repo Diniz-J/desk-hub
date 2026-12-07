@@ -64,6 +64,10 @@ class ScreenshotTest {
         HomeContent(state = sampleHomeState())
     }
 
+    @Test fun homeDaySoft() = snap(dark = false, soft = true) {
+        HomeContent(state = sampleHomeState())
+    }
+
     // --- Agenda -------------------------------------------------------------
 
     @Test fun agendaDay() = snap(dark = false) {
@@ -134,6 +138,7 @@ class ScreenshotTest {
             ),
             onSelectTheme = {},
             onSelectPalette = {},
+            onSelectBackground = {},
             onToggleKeepScreenOn = {},
             onLocationQueryChange = {},
             onSelectLocation = {},
@@ -152,6 +157,7 @@ class ScreenshotTest {
             calendar = CalendarUiState(connection = CalendarConnection.Disconnected),
             onSelectTheme = {},
             onSelectPalette = {},
+            onSelectBackground = {},
             onToggleKeepScreenOn = {},
             onLocationQueryChange = {},
             onSelectLocation = {},
@@ -227,9 +233,9 @@ class ScreenshotTest {
 
     // --- scaffolding --------------------------------------------------------
 
-    private fun snap(dark: Boolean, content: @Composable () -> Unit) {
+    private fun snap(dark: Boolean, soft: Boolean = false, content: @Composable () -> Unit) {
         paparazzi.snapshot {
-            DeskHubTheme(useDarkTheme = dark) {
+            DeskHubTheme(useDarkTheme = dark, softLightBackground = soft) {
                 Box(
                     modifier = Modifier
                         .fillMaxSize()

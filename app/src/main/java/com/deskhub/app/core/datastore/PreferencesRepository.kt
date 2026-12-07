@@ -16,9 +16,22 @@ import kotlinx.coroutines.flow.map
 
 enum class ThemeMode { AUTO, LIGHT, DARK }
 
+/** Tom do fundo base. SOFT troca o branco liso por um pastel quente (so no modo claro). */
+enum class BackgroundStyle {
+    NORMAL,
+    SOFT,
+    ;
+
+    companion object {
+        fun fromName(name: String?): BackgroundStyle =
+            name?.let { runCatching { valueOf(it) }.getOrNull() } ?: NORMAL
+    }
+}
+
 data class UserPreferences(
     val themeMode: ThemeMode = ThemeMode.AUTO,
     val palette: ColorPalette = ColorPalette.DEFAULT,
+    val backgroundStyle: BackgroundStyle = BackgroundStyle.NORMAL,
     val dayStartHour: Int = ThemeSchedule.DEFAULT_DAY_START_HOUR,
     val nightStartHour: Int = ThemeSchedule.DEFAULT_NIGHT_START_HOUR,
     val keepScreenOn: Boolean = true,
@@ -32,6 +45,7 @@ class PreferencesRepository(private val context: Context) : SyncTokenStore {
         UserPreferences(
             themeMode = prefs[Keys.THEME]?.let { runCatching { ThemeMode.valueOf(it) }.getOrNull() } ?: ThemeMode.AUTO,
             palette = ColorPalette.fromName(prefs[Keys.PALETTE]),
+            backgroundStyle = BackgroundStyle.fromName(prefs[Keys.BACKGROUND_STYLE]),
             dayStartHour = prefs[Keys.DAY_START_HOUR] ?: ThemeSchedule.DEFAULT_DAY_START_HOUR,
             nightStartHour = prefs[Keys.NIGHT_START_HOUR] ?: ThemeSchedule.DEFAULT_NIGHT_START_HOUR,
             keepScreenOn = prefs[Keys.KEEP_SCREEN_ON] ?: true,
@@ -44,6 +58,10 @@ class PreferencesRepository(private val context: Context) : SyncTokenStore {
 
     suspend fun setPalette(palette: ColorPalette) {
         context.dataStore.edit { it[Keys.PALETTE] = palette.name }
+    }
+
+    suspend fun setBackgroundStyle(style: BackgroundStyle) {
+        context.dataStore.edit { it[Keys.BACKGROUND_STYLE] = style.name }
     }
 
     suspend fun setKeepScreenOn(enabled: Boolean) {
@@ -79,6 +97,7 @@ class PreferencesRepository(private val context: Context) : SyncTokenStore {
     private object Keys {
         val THEME = stringPreferencesKey("theme_mode")
         val PALETTE = stringPreferencesKey("color_palette")
+        val BACKGROUND_STYLE = stringPreferencesKey("background_style")
         val DAY_START_HOUR = intPreferencesKey("day_start_hour")
         val NIGHT_START_HOUR = intPreferencesKey("night_start_hour")
         val KEEP_SCREEN_ON = booleanPreferencesKey("keep_screen_on")

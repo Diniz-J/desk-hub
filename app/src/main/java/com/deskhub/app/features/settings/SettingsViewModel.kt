@@ -5,6 +5,7 @@ import android.content.Intent
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.viewModelScope
+import com.deskhub.app.core.datastore.BackgroundStyle
 import com.deskhub.app.core.datastore.PreferencesRepository
 import com.deskhub.app.core.datastore.ThemeMode
 import com.deskhub.app.core.datastore.UserPreferences
@@ -166,6 +167,7 @@ class SettingsViewModel(
 
     fun setThemeMode(mode: ThemeMode) = viewModelScope.launch { repository.setThemeMode(mode) }
     fun setPalette(palette: ColorPalette) = viewModelScope.launch { repository.setPalette(palette) }
+    fun setBackgroundStyle(style: BackgroundStyle) = viewModelScope.launch { repository.setBackgroundStyle(style) }
     fun setKeepScreenOn(enabled: Boolean) = viewModelScope.launch { repository.setKeepScreenOn(enabled) }
 
     fun onLocationQueryChange(query: String) {
