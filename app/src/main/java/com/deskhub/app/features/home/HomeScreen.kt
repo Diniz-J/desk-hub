@@ -6,6 +6,7 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -24,6 +25,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -208,10 +210,12 @@ private fun WeatherHint(icon: ImageVector, text: String, modifier: Modifier = Mo
 @Composable
 private fun AmbientRow(state: HomeUiState, modifier: Modifier = Modifier) {
     val spacing = DeskHubTheme.spacing
+    // Largura total dividida em tres: cada tile ocupa um terco e trunca o texto,
+    // entao uma musica com muitos artistas nunca empurra os vizinhos nem vaza.
     Row(
         horizontalArrangement = Arrangement.spacedBy(spacing.xl),
         verticalAlignment = Alignment.Top,
-        modifier = modifier,
+        modifier = modifier.fillMaxWidth(),
     ) {
         val music = state.music
         AmbientTile(
@@ -223,12 +227,14 @@ private fun AmbientRow(state: HomeUiState, modifier: Modifier = Modifier) {
             },
             // Tocando acende; pausado ou sem reproducao fica discreto.
             muted = music !is MusicTileState.Playing || !music.isPlaying,
+            modifier = Modifier.weight(1f),
         )
         AmbientTile(
             icon = Icons.Outlined.Event,
             title = "Next up",
             body = state.nextEvent?.let(::formatEventPreview) ?: "No upcoming events",
             muted = state.nextEvent == null,
+            modifier = Modifier.weight(1f),
         )
         AmbientTile(
             icon = Icons.Outlined.TaskAlt,
@@ -239,6 +245,7 @@ private fun AmbientRow(state: HomeUiState, modifier: Modifier = Modifier) {
                 else -> "${state.pendingTaskCount} tasks"
             },
             muted = state.pendingTaskCount == 0,
+            modifier = Modifier.weight(1f),
         )
     }
 }
@@ -249,12 +256,13 @@ private fun AmbientTile(
     title: String,
     body: String,
     muted: Boolean,
+    modifier: Modifier = Modifier,
 ) {
     val colors = DeskHubTheme.colors
     val typography = DeskHubTheme.typography
     val spacing = DeskHubTheme.spacing
 
-    Column(modifier = Modifier.padding(end = spacing.lg)) {
+    Column(modifier = modifier) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             Icon(
                 imageVector = icon,
@@ -267,6 +275,8 @@ private fun AmbientTile(
                 text = title.uppercase(Locale.getDefault()),
                 style = typography.label.copy(fontSize = 15.sp),
                 color = colors.textMuted,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
             )
         }
         Spacer(Modifier.height(spacing.xs))
@@ -274,6 +284,8 @@ private fun AmbientTile(
             text = body,
             style = typography.body.copy(fontSize = 20.sp),
             color = if (muted) colors.textSecondary else colors.textPrimary,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
         )
     }
 }
