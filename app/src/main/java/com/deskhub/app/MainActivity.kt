@@ -40,7 +40,7 @@ class MainActivity : ComponentActivity() {
             KeepScreenOn(enabled = prefs.keepScreenOn)
 
             val useDarkTheme = rememberResolvedDarkTheme(prefs)
-            DeskHubTheme(useDarkTheme = useDarkTheme) {
+            DeskHubTheme(useDarkTheme = useDarkTheme, palette = prefs.palette) {
                 AppScaffold(
                     serviceLocator = serviceLocator,
                     modifier = Modifier

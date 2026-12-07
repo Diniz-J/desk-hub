@@ -1,10 +1,13 @@
 package com.deskhub.app.features.settings
 
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
@@ -39,7 +42,9 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import com.deskhub.app.core.datastore.ThemeMode
 import com.deskhub.app.core.datastore.UserPreferences
+import com.deskhub.app.core.design.ColorPalette
 import com.deskhub.app.core.design.DeskHubTheme
+import com.deskhub.app.core.design.scheme
 import com.deskhub.app.di.ServiceLocator
 import com.deskhub.app.domain.calendar.CalendarConnection
 import com.deskhub.app.domain.weather.WeatherLocation
@@ -78,6 +83,7 @@ fun SettingsScreen(serviceLocator: ServiceLocator, modifier: Modifier = Modifier
         weatherLocation = weatherLocation,
         calendar = calendar,
         onSelectTheme = vm::setThemeMode,
+        onSelectPalette = vm::setPalette,
         onToggleKeepScreenOn = vm::setKeepScreenOn,
         onLocationQueryChange = vm::onLocationQueryChange,
         onSelectLocation = vm::selectLocation,
@@ -96,6 +102,7 @@ fun SettingsContent(
     weatherLocation: WeatherLocationUiState,
     calendar: CalendarUiState,
     onSelectTheme: (ThemeMode) -> Unit,
+    onSelectPalette: (ColorPalette) -> Unit,
     onToggleKeepScreenOn: (Boolean) -> Unit,
     onLocationQueryChange: (String) -> Unit,
     onSelectLocation: (WeatherLocation) -> Unit,
@@ -125,6 +132,18 @@ fun SettingsContent(
         Text(
             text = "Desk Hub shifts between day and night to suit the time. " +
                 "Day starts at ${prefs.dayStartHour}:00, night at ${prefs.nightStartHour}:00.",
+            style = typography.bodySmall,
+            color = colors.textSecondary,
+        )
+
+        Spacer(Modifier.height(spacing.xl))
+
+        SectionLabel("Palette")
+        PaletteOptions(selected = prefs.palette, onSelect = onSelectPalette)
+        Spacer(Modifier.height(spacing.sm))
+        Text(
+            text = "Choose the color identity. Day and night each keep their own " +
+                "shade of the palette you pick.",
             style = typography.bodySmall,
             color = colors.textSecondary,
         )
@@ -443,6 +462,73 @@ private fun ThemeChip(selected: Boolean, label: String, onClick: () -> Unit) {
             text = label,
             style = typography.body,
             color = if (selected) colors.background else colors.textPrimary,
+        )
+    }
+}
+
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun PaletteOptions(selected: ColorPalette, onSelect: (ColorPalette) -> Unit) {
+    val spacing = DeskHubTheme.spacing
+    // A amostra segue o modo atual (dia/noite), que e ortogonal a paleta.
+    val isDark = DeskHubTheme.colors.isDark
+    // FlowRow quebra linha: com 8 paletas uma Row unica estouraria a largura.
+    FlowRow(
+        horizontalArrangement = Arrangement.spacedBy(spacing.sm),
+        verticalArrangement = Arrangement.spacedBy(spacing.sm),
+    ) {
+        ColorPalette.values().forEach { palette ->
+            PaletteSwatch(
+                palette = palette,
+                selected = palette == selected,
+                isDark = isDark,
+                onClick = { onSelect(palette) },
+            )
+        }
+    }
+}
+
+@Composable
+private fun PaletteSwatch(
+    palette: ColorPalette,
+    selected: Boolean,
+    isDark: Boolean,
+    onClick: () -> Unit,
+) {
+    val colors = DeskHubTheme.colors
+    val typography = DeskHubTheme.typography
+    val spacing = DeskHubTheme.spacing
+    val preview = palette.scheme().let { if (isDark) it.dark else it.light }
+
+    Column(
+        horizontalAlignment = Alignment.CenterHorizontally,
+        modifier = Modifier
+            .clip(RoundedCornerShape(16.dp))
+            .clickable(onClick = onClick)
+            .padding(spacing.xs),
+    ) {
+        Box(
+            contentAlignment = Alignment.Center,
+            modifier = Modifier
+                .size(44.dp)
+                .clip(CircleShape)
+                .background(preview.surface)
+                .then(
+                    if (selected) Modifier.border(2.dp, colors.accent, CircleShape) else Modifier,
+                ),
+        ) {
+            Box(
+                modifier = Modifier
+                    .size(22.dp)
+                    .clip(CircleShape)
+                    .background(preview.accent),
+            )
+        }
+        Spacer(Modifier.height(spacing.xs))
+        Text(
+            text = palette.displayName,
+            style = typography.bodySmall,
+            color = if (selected) colors.textPrimary else colors.textMuted,
         )
     }
 }
