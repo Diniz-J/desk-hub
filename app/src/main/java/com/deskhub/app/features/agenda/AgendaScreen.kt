@@ -274,6 +274,9 @@ private fun Composer(
             modifier = Modifier.fillMaxWidth(),
         )
 
+        // Fim antes do inicio bloqueia o salvamento (em vez de corrigir calado).
+        val eventRangeInvalid = (composing as? Composing.NewEvent)?.let { it.endsBeforeItStarts() } ?: false
+
         if (composing is Composing.NewEvent) {
             Spacer(Modifier.height(spacing.sm))
             Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth()) {
@@ -299,12 +302,18 @@ private fun Composer(
                 onDateClick = { picker = EventPicker.EndDate },
                 onTimeClick = { picker = EventPicker.EndTime },
             )
+            if (eventRangeInvalid) {
+                Spacer(Modifier.height(spacing.xs))
+                Text("Ends before it starts", style = typography.label, color = colors.accent)
+            }
         }
 
         Spacer(Modifier.height(spacing.md))
         Row(horizontalArrangement = Arrangement.spacedBy(spacing.sm)) {
             TextButton(onClick = onCancel) { Text("Cancel", color = colors.textMuted) }
-            TextButton(onClick = onSave) { Text("Save", color = colors.accent) }
+            TextButton(onClick = onSave, enabled = !eventRangeInvalid) {
+                Text("Save", color = if (eventRangeInvalid) colors.textMuted else colors.accent)
+            }
         }
     }
 
@@ -346,6 +355,11 @@ private enum class EventPicker { StartDate, StartTime, EndDate, EndTime }
 
 private val pickerDateFormat: DateTimeFormatter = DateTimeFormatter.ofPattern("EEE d MMM", Locale.getDefault())
 private val pickerTimeFormat: DateTimeFormatter = DateTimeFormatter.ofPattern("HH:mm", Locale.getDefault())
+
+/** Fim do evento nao posterior ao inicio (dia inteiro compara so a data). */
+private fun Composing.NewEvent.endsBeforeItStarts(): Boolean =
+    if (allDay) endDate.isBefore(startDate)
+    else !endDate.atTime(endTime).isAfter(startDate.atTime(startTime))
 
 @Composable
 private fun DateTimeRow(
