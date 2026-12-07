@@ -128,6 +128,7 @@ private class FakeGetApi : CalendarApi {
         syncToken: String?,
         pageToken: String?,
         timeMin: String?,
+        timeMax: String?,
         showDeleted: Boolean?,
         singleEvents: Boolean,
         maxResults: Int,

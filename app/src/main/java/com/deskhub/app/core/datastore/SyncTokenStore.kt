@@ -14,4 +14,9 @@ interface SyncTokenStore {
 
     /** Invalida o cursor, forcando full sync na proxima passada. */
     suspend fun clearSyncToken()
+
+    /** Epoch millis do ultimo full sync concluido, ou null se nunca houve. */
+    suspend fun getLastFullSyncAt(): Long?
+
+    suspend fun setLastFullSyncAt(epochMillis: Long)
 }

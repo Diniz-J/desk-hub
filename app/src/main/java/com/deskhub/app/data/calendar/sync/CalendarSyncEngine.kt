@@ -146,31 +146,51 @@ class CalendarSyncEngine(
     // --- Pull incremental ---
 
     /**
-     * Busca as mudancas do Google e aplica no local. Incremental via syncToken;
-     * sem token (1a vez), full sync limitado a [PULL_PAST_DAYS] no passado. Pagina
-     * por nextPageToken e guarda o nextSyncToken ao fim. Retorna true se houve
-     * falha transitoria (rede/5xx) a reprocessar.
+     * Busca as mudancas do Google e aplica no local. Incremental via syncToken,
+     * mas re-ancora a janela com um full sync 1x/dia: so assim um evento que
+     * entra na janela ([PULL_PAST_DAYS] atras ate [PULL_FUTURE_DAYS] a frente)
+     * conforme os dias passam chega a ser baixado. O full sync e limitado por
+     * timeMin/timeMax para nao guardar anos de eventos no disco. Ao fim, poda do
+     * banco os eventos sincronizados fora da janela (retencao). Pagina por
+     * nextPageToken; retorna true se houve falha transitoria (rede/5xx).
      */
     private suspend fun pull(): Boolean {
+        val now = Instant.now()
+        val windowFrom = now.minus(Duration.ofDays(PULL_PAST_DAYS))
+        val windowTo = now.plus(Duration.ofDays(PULL_FUTURE_DAYS))
+        // Filtros do full sync, fixos em todas as paginas (o Google exige filtros
+        // consistentes entre as chamadas da mesma listagem).
+        val timeMin = windowFrom.toString()
+        val timeMax = windowTo.toString()
+
         var token = tokenStore.getSyncToken()
+        // Full sync diario: re-baixa a janela atual para ela "deslizar" com o tempo.
+        val lastFull = tokenStore.getLastFullSyncAt()
+        if (lastFull == null || now.toEpochMilli() - lastFull >= FULL_SYNC_INTERVAL_MILLIS) {
+            token = null
+        }
+
         var pageToken: String? = null
         var resetOnce = false
-        // Calculado uma unica vez: a paginacao do full sync precisa repetir o
-        // mesmo timeMin em todas as paginas (o Google exige filtros consistentes
-        // entre as chamadas da mesma listagem).
-        val timeMin = fullSyncTimeMin()
+        var ranFullSync = token == null
         while (true) {
             val response = try {
                 if (token != null) {
                     api.listEvents(syncToken = token, pageToken = pageToken)
                 } else {
-                    api.listEvents(timeMin = timeMin, pageToken = pageToken, showDeleted = false)
+                    api.listEvents(
+                        timeMin = timeMin,
+                        timeMax = timeMax,
+                        pageToken = pageToken,
+                        showDeleted = false,
+                    )
                 }
             } catch (e: HttpException) {
                 // syncToken expirado (410): limpa e recomeca em full sync, uma vez.
                 if (e.code() == HTTP_GONE && token != null && !resetOnce) {
                     tokenStore.clearSyncToken()
                     token = null
+                    ranFullSync = true
                     pageToken = null
                     resetOnce = true
                     continue
@@ -188,6 +208,9 @@ class CalendarSyncEngine(
                 continue
             }
             response.nextSyncToken?.let { tokenStore.setSyncToken(it) }
+            if (ranFullSync) tokenStore.setLastFullSyncAt(now.toEpochMilli())
+            // Retencao: enxuga o disco removendo o que caiu para fora da janela.
+            eventDao.purgeSyncedOutsideWindow(windowFrom.toEpochMilli(), windowTo.toEpochMilli())
             return false
         }
     }
@@ -240,9 +263,6 @@ class CalendarSyncEngine(
         eventDao.upsert(EventEntity.fromDomain(merged))
     }
 
-    private fun fullSyncTimeMin(): String =
-        Instant.now().minus(Duration.ofDays(PULL_PAST_DAYS)).toString()
-
     private suspend fun discard(op: PendingOperationEntity): Outcome {
         pendingDao.deleteByEventId(op.eventId)
         return Outcome.DONE
@@ -264,8 +284,13 @@ class CalendarSyncEngine(
         const val HTTP_NOT_FOUND = 404
         const val HTTP_GONE = 410
 
-        // Janela do full sync inicial: eventos a partir de N dias atras (eventos
-        // futuros nao tem limite superior).
+        // Janela mantida no disco: de N dias atras ate M dias a frente. A agenda
+        // mostra so os proximos 7 dias; a folga ate 30 evita re-baixar a cada dia
+        // e cobre eventos que ainda vao entrar na visao.
         const val PULL_PAST_DAYS = 7L
+        const val PULL_FUTURE_DAYS = 30L
+
+        // Com que frequencia a janela e re-ancorada por um full sync.
+        val FULL_SYNC_INTERVAL_MILLIS: Long = Duration.ofDays(1).toMillis()
     }
 }

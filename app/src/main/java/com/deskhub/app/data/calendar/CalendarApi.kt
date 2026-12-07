@@ -33,6 +33,7 @@ interface CalendarApi {
         @Query("syncToken") syncToken: String? = null,
         @Query("pageToken") pageToken: String? = null,
         @Query("timeMin") timeMin: String? = null,
+        @Query("timeMax") timeMax: String? = null,
         @Query("showDeleted") showDeleted: Boolean? = null,
         @Query("singleEvents") singleEvents: Boolean = true,
         @Query("maxResults") maxResults: Int = 250,

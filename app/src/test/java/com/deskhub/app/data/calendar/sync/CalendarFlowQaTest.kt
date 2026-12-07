@@ -60,8 +60,9 @@ class CalendarFlowQaTest {
         id = id,
         title = "Evento",
         description = null,
-        startAt = 0,
-        endAt = 0,
+        // Dentro da janela de retencao, para o purge de retencao nao remover a linha.
+        startAt = System.currentTimeMillis() + 86_400_000L,
+        endAt = System.currentTimeMillis() + 86_400_000L + 3_600_000L,
         timeZone = "America/Sao_Paulo",
         isAllDay = false,
         location = null,
@@ -175,6 +176,7 @@ private class QaCalendarApi : CalendarApi {
         syncToken: String?,
         pageToken: String?,
         timeMin: String?,
+        timeMax: String?,
         showDeleted: Boolean?,
         singleEvents: Boolean,
         maxResults: Int,
@@ -202,9 +204,12 @@ private class QaCalendarApi : CalendarApi {
 
 private class QaSyncTokenStore(initial: String? = null) : SyncTokenStore {
     var token: String? = initial
+    var lastFullSyncAt: Long? = null
     override suspend fun getSyncToken(): String? = token
     override suspend fun setSyncToken(token: String) { this.token = token }
     override suspend fun clearSyncToken() { token = null }
+    override suspend fun getLastFullSyncAt(): Long? = lastFullSyncAt
+    override suspend fun setLastFullSyncAt(epochMillis: Long) { lastFullSyncAt = epochMillis }
 }
 
 private class QaAuthClient(private val token: String?) : CalendarAuthClient {

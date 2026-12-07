@@ -44,8 +44,10 @@ class CalendarSyncEngineTest {
             id = id,
             title = "Evento",
             description = null,
-            startAt = 0,
-            endAt = 0,
+            // Dentro da janela de retencao por padrao, para o purge nao o remover;
+            // testes que exercitam o purge sobrescrevem startAt/endAt.
+            startAt = System.currentTimeMillis() + 86_400_000L,
+            endAt = System.currentTimeMillis() + 86_400_000L + 3_600_000L,
             timeZone = "America/Sao_Paulo",
             isAllDay = false,
             location = null,
@@ -212,6 +214,8 @@ class CalendarSyncEngineTest {
     @Test
     fun `syncToken expirado (410) limpa o token e refaz full sync`() = runBlocking {
         tokenStore.token = "STALE"
+        // Full sync diario ja feito ha pouco: esta passada tenta o incremental.
+        tokenStore.lastFullSyncAt = System.currentTimeMillis()
         api.list = { syncToken, _ ->
             if (syncToken != null) throw httpError(410) else EventListResponseDto(nextSyncToken = "FRESH")
         }
@@ -221,6 +225,54 @@ class CalendarSyncEngineTest {
         assertEquals(SyncResult.SUCCESS, result)
         assertEquals("FRESH", tokenStore.token)
         assertEquals(listOf<String?>("STALE", null), api.listSyncTokens)
+    }
+
+    @Test
+    fun `pull poda eventos sincronizados fora da janela de retencao`() = runBlocking {
+        val now = System.currentTimeMillis()
+        val day = 24L * 60 * 60 * 1000
+        // Dentro da janela: fica. Longe no futuro (alem de +30d): podado.
+        eventDao.rows[1] = localRow(1, SyncState.SYNCED, externalId = "in")
+            .copy(startAt = now + day, endAt = now + day + 3_600_000)
+        eventDao.rows[2] = localRow(2, SyncState.SYNCED, externalId = "far")
+            .copy(startAt = now + 100 * day, endAt = now + 100 * day + 3_600_000)
+        // Fora da janela, mas com alteracao local pendente: NAO pode ser podado.
+        eventDao.rows[3] = localRow(3, SyncState.PENDING_UPDATE, externalId = "farpending")
+            .copy(startAt = now + 100 * day, endAt = now + 100 * day + 3_600_000)
+        api.list = { _, _ -> EventListResponseDto(nextSyncToken = "S") }
+
+        engine().sync()
+
+        assertNotNull(eventDao.getById(1))
+        assertNull(eventDao.getById(2))
+        assertNotNull(eventDao.getById(3))
+    }
+
+    @Test
+    fun `full sync forcado quando passou o intervalo diario, com timeMax`() = runBlocking {
+        val day = 24L * 60 * 60 * 1000
+        tokenStore.token = "T"
+        tokenStore.lastFullSyncAt = System.currentTimeMillis() - 2 * day
+        api.list = { _, _ -> EventListResponseDto(nextSyncToken = "S2") }
+
+        engine().sync()
+
+        // Ignora o token incremental e faz full sync (uma unica chamada, com timeMax).
+        assertEquals(listOf<String?>(null), api.listSyncTokens)
+        assertNotNull(api.listTimeMaxes.single())
+        assertNotNull(tokenStore.lastFullSyncAt)
+    }
+
+    @Test
+    fun `sync incremental recente nao envia timeMax`() = runBlocking {
+        tokenStore.token = "T"
+        tokenStore.lastFullSyncAt = System.currentTimeMillis()
+        api.list = { _, _ -> EventListResponseDto(nextSyncToken = "S") }
+
+        engine().sync()
+
+        assertEquals(listOf<String?>("T"), api.listSyncTokens)
+        assertEquals(listOf<String?>(null), api.listTimeMaxes)
     }
 
     private fun httpError(code: Int): HttpException =
@@ -236,16 +288,20 @@ private class FakeCalendarApi : CalendarApi {
     var insertCalls = 0
     val listSyncTokens = mutableListOf<String?>()
 
+    val listTimeMaxes = mutableListOf<String?>()
+
     override suspend fun listEvents(
         calendarId: String,
         syncToken: String?,
         pageToken: String?,
         timeMin: String?,
+        timeMax: String?,
         showDeleted: Boolean?,
         singleEvents: Boolean,
         maxResults: Int,
     ): EventListResponseDto {
         listSyncTokens += syncToken
+        listTimeMaxes += timeMax
         return list(syncToken, pageToken)
     }
 
@@ -269,9 +325,13 @@ private class FakeCalendarApi : CalendarApi {
 
 private class FakeSyncTokenStore(initial: String? = null) : com.deskhub.app.core.datastore.SyncTokenStore {
     var token: String? = initial
+    // Por padrao "nunca fez full sync" (null) -> a 1a passada e full sync.
+    var lastFullSyncAt: Long? = null
     override suspend fun getSyncToken(): String? = token
     override suspend fun setSyncToken(token: String) { this.token = token }
     override suspend fun clearSyncToken() { token = null }
+    override suspend fun getLastFullSyncAt(): Long? = lastFullSyncAt
+    override suspend fun setLastFullSyncAt(epochMillis: Long) { lastFullSyncAt = epochMillis }
 }
 
 private class FakeAuthClient(private val token: String?) : CalendarAuthClient {
