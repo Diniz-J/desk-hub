@@ -6,6 +6,7 @@ import androidx.datastore.preferences.core.Preferences
 import androidx.datastore.preferences.core.booleanPreferencesKey
 import androidx.datastore.preferences.core.edit
 import androidx.datastore.preferences.core.intPreferencesKey
+import androidx.datastore.preferences.core.longPreferencesKey
 import androidx.datastore.preferences.core.stringPreferencesKey
 import androidx.datastore.preferences.preferencesDataStore
 import com.deskhub.app.core.design.ColorPalette
@@ -94,6 +95,14 @@ class PreferencesRepository(private val context: Context) : SyncTokenStore {
         context.dataStore.edit { it.remove(Keys.GOOGLE_SYNC_TOKEN) }
     }
 
+    /** Marca temporal do ultimo full sync, para re-ancorar a janela 1x/dia. */
+    override suspend fun getLastFullSyncAt(): Long? =
+        context.dataStore.data.first()[Keys.LAST_FULL_SYNC_AT]
+
+    override suspend fun setLastFullSyncAt(epochMillis: Long) {
+        context.dataStore.edit { it[Keys.LAST_FULL_SYNC_AT] = epochMillis }
+    }
+
     private object Keys {
         val THEME = stringPreferencesKey("theme_mode")
         val PALETTE = stringPreferencesKey("color_palette")
@@ -102,5 +111,6 @@ class PreferencesRepository(private val context: Context) : SyncTokenStore {
         val NIGHT_START_HOUR = intPreferencesKey("night_start_hour")
         val KEEP_SCREEN_ON = booleanPreferencesKey("keep_screen_on")
         val GOOGLE_SYNC_TOKEN = stringPreferencesKey("google_calendar_sync_token")
+        val LAST_FULL_SYNC_AT = longPreferencesKey("google_calendar_last_full_sync_at")
     }
 }

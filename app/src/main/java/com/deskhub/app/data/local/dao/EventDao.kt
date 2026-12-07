@@ -46,6 +46,16 @@ interface EventDao {
     @Query("DELETE FROM events WHERE id = :id")
     suspend fun hardDelete(id: Long)
 
+    // Retencao: remove do disco eventos ja sincronizados que estao fora da janela
+    // [from, to) (comecam em/depois de :to, ou terminaram antes de :from). Nao
+    // toca em alteracoes locais pendentes, conflitos nem eventos criados
+    // localmente ainda nao sincronizados — esses so saem pelos fluxos proprios.
+    @Query(
+        "DELETE FROM events WHERE syncState = 'SYNCED' " +
+            "AND (startAt >= :to OR endAt < :from)",
+    )
+    suspend fun purgeSyncedOutsideWindow(from: Long, to: Long)
+
     @Query("SELECT COUNT(*) FROM events WHERE syncState = 'CONFLICT'")
     fun observeConflictCount(): Flow<Int>
 

@@ -70,6 +70,12 @@ class FakeEventDao : EventDao {
         rows.remove(id)
     }
 
+    override suspend fun purgeSyncedOutsideWindow(from: Long, to: Long) {
+        rows.entries.removeIf { (_, e) ->
+            e.syncState == "SYNCED" && (e.startAt >= to || e.endAt < from)
+        }
+    }
+
     override fun observeConflictCount(): Flow<Int> =
         flowOf(rows.values.count { it.syncState == "CONFLICT" })
 
