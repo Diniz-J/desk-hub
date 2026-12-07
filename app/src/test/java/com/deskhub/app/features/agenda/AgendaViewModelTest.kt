@@ -16,6 +16,7 @@ import kotlinx.coroutines.test.setMain
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Test
@@ -35,6 +36,27 @@ class AgendaViewModelTest {
 
     @Before fun setUp() = Dispatchers.setMain(dispatcher)
     @After fun tearDown() = Dispatchers.resetMain()
+
+    @Test
+    fun `task com prazo grava dueDate no inicio do dia e sem prazo grava null`() = runTest(dispatcher) {
+        val tasks = FakeTaskRepository()
+        val vm = AgendaViewModel(tasks, FakeEventRepository())
+
+        // Com prazo.
+        vm.startNewTask()
+        val due = LocalDate.of(2026, 12, 25)
+        vm.updateComposing { (it as Composing.NewTask).copy(title = "Pagar", hasDueDate = true, dueDate = due) }
+        vm.saveComposing()
+        runCurrent()
+        assertEquals(due.atStartOfDay(zone).toInstant(), tasks.saved!!.dueDate)
+
+        // Sem prazo: o toggle desligado ignora a data escolhida.
+        vm.startNewTask()
+        vm.updateComposing { (it as Composing.NewTask).copy(title = "Ligar", hasDueDate = false, dueDate = due) }
+        vm.saveComposing()
+        runCurrent()
+        assertNull(tasks.saved!!.dueDate)
+    }
 
     @Test
     fun `evento com horario monta startAt e endAt a partir dos campos`() = runTest(dispatcher) {
@@ -157,9 +179,10 @@ private class FakeEventRepository : EventRepository {
 }
 
 private class FakeTaskRepository : TaskRepository {
+    var saved: Task? = null
     override fun observeAll(): Flow<List<Task>> = flowOf(emptyList())
     override fun observePending(): Flow<List<Task>> = flowOf(emptyList())
-    override suspend fun upsert(task: Task): Long = 1
+    override suspend fun upsert(task: Task): Long { saved = task; return 1 }
     override suspend fun setCompleted(id: Long, completed: Boolean) {}
     override suspend fun delete(id: Long) {}
 }

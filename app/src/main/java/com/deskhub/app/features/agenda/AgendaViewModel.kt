@@ -26,7 +26,12 @@ data class AgendaUiState(
 )
 
 sealed interface Composing {
-    data class NewTask(val title: String = "", val description: String = "") : Composing
+    data class NewTask(
+        val title: String = "",
+        val description: String = "",
+        val hasDueDate: Boolean = false,
+        val dueDate: LocalDate = LocalDate.now(),
+    ) : Composing
     data class NewEvent(
         val title: String = "",
         val location: String = "",
@@ -109,6 +114,7 @@ class AgendaViewModel(
                 val task = Task(
                     title = current.title.trim(),
                     description = current.description.trim().ifBlank { null },
+                    dueDate = if (current.hasDueDate) current.dueDate.atStartOfDay(zone).toInstant() else null,
                     createdAt = now,
                     updatedAt = now,
                 )
