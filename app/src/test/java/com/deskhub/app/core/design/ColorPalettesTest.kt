@@ -24,6 +24,14 @@ class ColorPalettesTest {
         }
     }
 
+    @Test fun `soft light background keeps body text legible`() {
+        ColorPalette.values().forEach { palette ->
+            val soft = palette.scheme().light.toSoftLight()
+            assertFalse("${palette.name} soft.isDark", soft.isDark)
+            assertAaContrast(palette, "soft", soft.textPrimary, soft.background)
+        }
+    }
+
     @Test fun `fromName falls back to default and round-trips known names`() {
         assertEquals(ColorPalette.DEFAULT, ColorPalette.fromName(null))
         assertEquals(ColorPalette.DEFAULT, ColorPalette.fromName("not-a-palette"))

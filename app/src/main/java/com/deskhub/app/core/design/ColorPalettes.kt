@@ -2,6 +2,7 @@ package com.deskhub.app.core.design
 
 import androidx.compose.runtime.Immutable
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.lerp
 
 /**
  * Paletas de cor que o usuario final escolhe em Settings. Cada paleta e um par
@@ -36,6 +37,24 @@ enum class ColorPalette(val displayName: String) {
 
 @Immutable
 data class PaletteScheme(val light: DeskHubColors, val dark: DeskHubColors)
+
+/**
+ * Variante pastel/crepuscular do esquema claro: mistura os quatro tokens de
+ * fundo com um ambar de fim de tarde, tirando o branco liso que cansa a vista.
+ * Textos e accent ficam intactos, preservando a identidade da paleta e o
+ * contraste. Usada so no modo claro, quando
+ * [com.deskhub.app.core.datastore.BackgroundStyle.SOFT] esta ativo.
+ */
+internal fun DeskHubColors.toSoftLight(): DeskHubColors {
+    val dusk = Color(0xFFE7C79C) // ambar quente, tom de crepusculo
+    val amount = 0.30f
+    return copy(
+        background = lerp(background, dusk, amount),
+        surface = lerp(surface, dusk, amount),
+        surfaceMuted = lerp(surfaceMuted, dusk, amount),
+        divider = lerp(divider, dusk, amount),
+    )
+}
 
 /** Par claro/escuro de cada paleta. */
 internal fun ColorPalette.scheme(): PaletteScheme = when (this) {

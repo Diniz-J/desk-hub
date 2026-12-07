@@ -40,6 +40,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
+import com.deskhub.app.core.datastore.BackgroundStyle
 import com.deskhub.app.core.datastore.ThemeMode
 import com.deskhub.app.core.datastore.UserPreferences
 import com.deskhub.app.core.design.ColorPalette
@@ -84,6 +85,7 @@ fun SettingsScreen(serviceLocator: ServiceLocator, modifier: Modifier = Modifier
         calendar = calendar,
         onSelectTheme = vm::setThemeMode,
         onSelectPalette = vm::setPalette,
+        onSelectBackground = vm::setBackgroundStyle,
         onToggleKeepScreenOn = vm::setKeepScreenOn,
         onLocationQueryChange = vm::onLocationQueryChange,
         onSelectLocation = vm::selectLocation,
@@ -103,6 +105,7 @@ fun SettingsContent(
     calendar: CalendarUiState,
     onSelectTheme: (ThemeMode) -> Unit,
     onSelectPalette: (ColorPalette) -> Unit,
+    onSelectBackground: (BackgroundStyle) -> Unit,
     onToggleKeepScreenOn: (Boolean) -> Unit,
     onLocationQueryChange: (String) -> Unit,
     onSelectLocation: (WeatherLocation) -> Unit,
@@ -144,6 +147,18 @@ fun SettingsContent(
         Text(
             text = "Choose the color identity. Day and night each keep their own " +
                 "shade of the palette you pick.",
+            style = typography.bodySmall,
+            color = colors.textSecondary,
+        )
+
+        Spacer(Modifier.height(spacing.xl))
+
+        SectionLabel("Background")
+        BackgroundOptions(selected = prefs.backgroundStyle, onSelect = onSelectBackground)
+        Spacer(Modifier.height(spacing.sm))
+        Text(
+            text = "Pastel softens the light background to a warm dusk tone, " +
+                "easier on the eyes. Night mode is unaffected.",
             style = typography.bodySmall,
             color = colors.textSecondary,
         )
@@ -433,6 +448,20 @@ private fun ThemeOptions(selected: ThemeMode, onSelect: (ThemeMode) -> Unit) {
     Row(horizontalArrangement = Arrangement.spacedBy(spacing.sm)) {
         options.forEach { (mode, label) ->
             ThemeChip(selected = selected == mode, label = label) { onSelect(mode) }
+        }
+    }
+}
+
+@Composable
+private fun BackgroundOptions(selected: BackgroundStyle, onSelect: (BackgroundStyle) -> Unit) {
+    val spacing = DeskHubTheme.spacing
+    val options = listOf(
+        BackgroundStyle.NORMAL to "Normal",
+        BackgroundStyle.SOFT to "Pastel",
+    )
+    Row(horizontalArrangement = Arrangement.spacedBy(spacing.sm)) {
+        options.forEach { (style, label) ->
+            ThemeChip(selected = selected == style, label = label) { onSelect(style) }
         }
     }
 }
