@@ -92,9 +92,8 @@ private fun WeatherDetail(weather: Weather, now: LocalDateTime, modifier: Modifi
 
         Row(verticalAlignment = Alignment.CenterVertically) {
             WeatherIcon(
-                resId = weatherLottieRes(current.condition, current.isDay),
+                resId = weatherIconRes(current.condition, current.isDay),
                 size = 140.dp,
-                animate = true,
             )
             Spacer(Modifier.width(spacing.md))
             Column {
@@ -159,9 +158,8 @@ private fun HourCell(item: HourlyForecast) {
         Text(item.time.format(HOUR_FORMAT), style = typography.label, color = colors.textMuted)
         Spacer(Modifier.height(spacing.xs))
         WeatherIcon(
-            resId = weatherLottieRes(item.condition, item.time.hour in DAY_START until NIGHT_START),
+            resId = weatherIconRes(item.condition, item.time.hour in DAY_START until NIGHT_START),
             size = 56.dp,
-            animate = true,
         )
         Spacer(Modifier.height(spacing.xs))
         Text("${item.temperature.roundToInt()}°", style = typography.body, color = colors.textPrimary)
@@ -201,9 +199,8 @@ private fun DayRow(item: DailyForecast, today: LocalDate) {
             modifier = Modifier.width(64.dp),
         )
         WeatherIcon(
-            resId = weatherLottieRes(item.condition, isDay = true),
+            resId = weatherIconRes(item.condition, isDay = true),
             size = 44.dp,
-            animate = true,
         )
         if (item.precipitationProbabilityMax > 0) {
             Spacer(Modifier.width(spacing.sm))

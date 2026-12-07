@@ -33,7 +33,7 @@ import com.deskhub.app.di.ServiceLocator
 import com.deskhub.app.domain.model.CalendarEvent
 import com.deskhub.app.features.weather.WeatherIcon
 import com.deskhub.app.features.weather.displayLabel
-import com.deskhub.app.features.weather.weatherLottieRes
+import com.deskhub.app.features.weather.weatherIconRes
 import java.time.ZoneId
 import java.time.format.DateTimeFormatter
 import java.util.Locale
@@ -138,9 +138,8 @@ private fun WeatherHighlight(
             Column(horizontalAlignment = Alignment.End, modifier = modifier) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     WeatherIcon(
-                        resId = weatherLottieRes(current.condition, current.isDay),
+                        resId = weatherIconRes(current.condition, current.isDay),
                         size = 120.dp,
-                        animate = false,
                     )
                     Spacer(Modifier.width(spacing.sm))
                     Text(
