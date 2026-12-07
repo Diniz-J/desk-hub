@@ -8,6 +8,7 @@ import androidx.lifecycle.viewModelScope
 import com.deskhub.app.core.datastore.PreferencesRepository
 import com.deskhub.app.core.datastore.ThemeMode
 import com.deskhub.app.core.datastore.UserPreferences
+import com.deskhub.app.core.design.ColorPalette
 import com.deskhub.app.core.sync.SyncScheduler
 import com.deskhub.app.data.calendar.auth.AuthorizationStep
 import com.deskhub.app.data.calendar.auth.CalendarAuthClient
@@ -164,6 +165,7 @@ class SettingsViewModel(
     }
 
     fun setThemeMode(mode: ThemeMode) = viewModelScope.launch { repository.setThemeMode(mode) }
+    fun setPalette(palette: ColorPalette) = viewModelScope.launch { repository.setPalette(palette) }
     fun setKeepScreenOn(enabled: Boolean) = viewModelScope.launch { repository.setKeepScreenOn(enabled) }
 
     fun onLocationQueryChange(query: String) {

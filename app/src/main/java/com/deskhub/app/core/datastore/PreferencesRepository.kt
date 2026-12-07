@@ -8,6 +8,7 @@ import androidx.datastore.preferences.core.edit
 import androidx.datastore.preferences.core.intPreferencesKey
 import androidx.datastore.preferences.core.stringPreferencesKey
 import androidx.datastore.preferences.preferencesDataStore
+import com.deskhub.app.core.design.ColorPalette
 import com.deskhub.app.core.util.ThemeSchedule
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.first
@@ -17,6 +18,7 @@ enum class ThemeMode { AUTO, LIGHT, DARK }
 
 data class UserPreferences(
     val themeMode: ThemeMode = ThemeMode.AUTO,
+    val palette: ColorPalette = ColorPalette.DEFAULT,
     val dayStartHour: Int = ThemeSchedule.DEFAULT_DAY_START_HOUR,
     val nightStartHour: Int = ThemeSchedule.DEFAULT_NIGHT_START_HOUR,
     val keepScreenOn: Boolean = true,
@@ -29,6 +31,7 @@ class PreferencesRepository(private val context: Context) : SyncTokenStore {
     val preferences: Flow<UserPreferences> = context.dataStore.data.map { prefs ->
         UserPreferences(
             themeMode = prefs[Keys.THEME]?.let { runCatching { ThemeMode.valueOf(it) }.getOrNull() } ?: ThemeMode.AUTO,
+            palette = ColorPalette.fromName(prefs[Keys.PALETTE]),
             dayStartHour = prefs[Keys.DAY_START_HOUR] ?: ThemeSchedule.DEFAULT_DAY_START_HOUR,
             nightStartHour = prefs[Keys.NIGHT_START_HOUR] ?: ThemeSchedule.DEFAULT_NIGHT_START_HOUR,
             keepScreenOn = prefs[Keys.KEEP_SCREEN_ON] ?: true,
@@ -37,6 +40,10 @@ class PreferencesRepository(private val context: Context) : SyncTokenStore {
 
     suspend fun setThemeMode(mode: ThemeMode) {
         context.dataStore.edit { it[Keys.THEME] = mode.name }
+    }
+
+    suspend fun setPalette(palette: ColorPalette) {
+        context.dataStore.edit { it[Keys.PALETTE] = palette.name }
     }
 
     suspend fun setKeepScreenOn(enabled: Boolean) {
@@ -71,6 +78,7 @@ class PreferencesRepository(private val context: Context) : SyncTokenStore {
 
     private object Keys {
         val THEME = stringPreferencesKey("theme_mode")
+        val PALETTE = stringPreferencesKey("color_palette")
         val DAY_START_HOUR = intPreferencesKey("day_start_hour")
         val NIGHT_START_HOUR = intPreferencesKey("night_start_hour")
         val KEEP_SCREEN_ON = booleanPreferencesKey("keep_screen_on")

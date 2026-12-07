@@ -18,9 +18,11 @@ import androidx.compose.runtime.getValue
 @Composable
 fun DeskHubTheme(
     useDarkTheme: Boolean,
+    palette: ColorPalette = ColorPalette.DEFAULT,
     content: @Composable () -> Unit,
 ) {
-    val target = if (useDarkTheme) DarkDeskHubColors else LightDeskHubColors
+    val scheme = palette.scheme()
+    val target = if (useDarkTheme) scheme.dark else scheme.light
     val transition = tween<androidx.compose.ui.graphics.Color>(durationMillis = 900)
 
     val background by animateColorAsState(target.background, transition, label = "bg")
