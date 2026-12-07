@@ -1,0 +1,129 @@
+package com.deskhub.app.features.agenda
+
+import com.deskhub.app.domain.model.CalendarEvent
+import com.deskhub.app.domain.model.Task
+import com.deskhub.app.domain.repository.EventRepository
+import com.deskhub.app.domain.repository.TaskRepository
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.flowOf
+import kotlinx.coroutines.test.StandardTestDispatcher
+import kotlinx.coroutines.test.resetMain
+import kotlinx.coroutines.test.runCurrent
+import kotlinx.coroutines.test.runTest
+import kotlinx.coroutines.test.setMain
+import org.junit.After
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertTrue
+import org.junit.Before
+import org.junit.Test
+import java.time.LocalDate
+import java.time.LocalTime
+import java.time.ZoneId
+
+/**
+ * Cobre a montagem de startAt/endAt a partir dos campos do seletor de evento:
+ * evento com horario, dia inteiro (fim exclusivo) e coercao de fim invalido.
+ */
+@OptIn(ExperimentalCoroutinesApi::class)
+class AgendaViewModelTest {
+
+    private val dispatcher = StandardTestDispatcher()
+    private val zone: ZoneId = ZoneId.systemDefault()
+
+    @Before fun setUp() = Dispatchers.setMain(dispatcher)
+    @After fun tearDown() = Dispatchers.resetMain()
+
+    @Test
+    fun `evento com horario monta startAt e endAt a partir dos campos`() = runTest(dispatcher) {
+        val repo = FakeEventRepository()
+        val vm = AgendaViewModel(FakeTaskRepository(), repo)
+        vm.startNewEvent()
+        val date = LocalDate.of(2026, 12, 20)
+        vm.updateComposing {
+            (it as Composing.NewEvent).copy(
+                title = "Call",
+                allDay = false,
+                startDate = date,
+                startTime = LocalTime.of(14, 30),
+                endDate = date,
+                endTime = LocalTime.of(16, 0),
+            )
+        }
+
+        vm.saveComposing()
+        runCurrent()
+
+        val saved = repo.saved!!
+        assertEquals(date.atTime(LocalTime.of(14, 30)).atZone(zone).toInstant(), saved.startAt)
+        assertEquals(date.atTime(LocalTime.of(16, 0)).atZone(zone).toInstant(), saved.endAt)
+        assertFalse(saved.isAllDay)
+    }
+
+    @Test
+    fun `evento dia inteiro usa inicio do dia e fim exclusivo`() = runTest(dispatcher) {
+        val repo = FakeEventRepository()
+        val vm = AgendaViewModel(FakeTaskRepository(), repo)
+        vm.startNewEvent()
+        val date = LocalDate.of(2026, 12, 20)
+        vm.updateComposing {
+            (it as Composing.NewEvent).copy(title = "Trip", allDay = true, startDate = date, endDate = date)
+        }
+
+        vm.saveComposing()
+        runCurrent()
+
+        val saved = repo.saved!!
+        assertEquals(date.atStartOfDay(zone).toInstant(), saved.startAt)
+        assertEquals(date.plusDays(1).atStartOfDay(zone).toInstant(), saved.endAt)
+        assertTrue(saved.isAllDay)
+    }
+
+    @Test
+    fun `fim anterior ao inicio vira bloco de uma hora`() = runTest(dispatcher) {
+        val repo = FakeEventRepository()
+        val vm = AgendaViewModel(FakeTaskRepository(), repo)
+        vm.startNewEvent()
+        val date = LocalDate.of(2026, 12, 20)
+        vm.updateComposing {
+            (it as Composing.NewEvent).copy(
+                title = "X",
+                startDate = date,
+                startTime = LocalTime.of(10, 0),
+                endDate = date,
+                endTime = LocalTime.of(9, 0),
+            )
+        }
+
+        vm.saveComposing()
+        runCurrent()
+
+        val saved = repo.saved!!
+        val expectedStart = date.atTime(LocalTime.of(10, 0)).atZone(zone).toInstant()
+        assertEquals(expectedStart, saved.startAt)
+        assertEquals(expectedStart.plusSeconds(60 * 60), saved.endAt)
+    }
+}
+
+/** EventRepository de teste: guarda o ultimo evento salvo; o resto e no-op. */
+private class FakeEventRepository : EventRepository {
+    var saved: CalendarEvent? = null
+    override fun observeAll(): Flow<List<CalendarEvent>> = flowOf(emptyList())
+    override fun observeUpcoming(from: java.time.Instant): Flow<List<CalendarEvent>> = flowOf(emptyList())
+    override fun observeInRange(from: java.time.Instant, to: java.time.Instant): Flow<List<CalendarEvent>> = flowOf(emptyList())
+    override suspend fun upsert(event: CalendarEvent): Long { saved = event; return 1 }
+    override suspend fun delete(id: Long) {}
+    override fun observePendingCount(): Flow<Int> = flowOf(0)
+    override fun observeConflictCount(): Flow<Int> = flowOf(0)
+    override fun observeConflicts(): Flow<List<CalendarEvent>> = flowOf(emptyList())
+}
+
+private class FakeTaskRepository : TaskRepository {
+    override fun observeAll(): Flow<List<Task>> = flowOf(emptyList())
+    override fun observePending(): Flow<List<Task>> = flowOf(emptyList())
+    override suspend fun upsert(task: Task): Long = 1
+    override suspend fun setCompleted(id: Long, completed: Boolean) {}
+    override suspend fun delete(id: Long) {}
+}

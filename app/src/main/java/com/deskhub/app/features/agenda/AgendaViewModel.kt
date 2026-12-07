@@ -15,6 +15,7 @@ import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 import java.time.Instant
 import java.time.LocalDate
+import java.time.LocalDateTime
 import java.time.LocalTime
 import java.time.ZoneId
 
@@ -26,7 +27,15 @@ data class AgendaUiState(
 
 sealed interface Composing {
     data class NewTask(val title: String = "", val description: String = "") : Composing
-    data class NewEvent(val title: String = "", val location: String = "") : Composing
+    data class NewEvent(
+        val title: String = "",
+        val location: String = "",
+        val allDay: Boolean = false,
+        val startDate: LocalDate = LocalDate.now(),
+        val startTime: LocalTime = LocalTime.now(),
+        val endDate: LocalDate = LocalDate.now(),
+        val endTime: LocalTime = LocalTime.now(),
+    ) : Composing
 }
 
 class AgendaViewModel(
@@ -51,7 +60,20 @@ class AgendaViewModel(
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000L), AgendaUiState())
 
     fun startNewTask() { composing.value = Composing.NewTask() }
-    fun startNewEvent() { composing.value = Composing.NewEvent() }
+
+    fun startNewEvent() {
+        // Comeca na proxima hora cheia, bloco de 1h — so um ponto de partida; o
+        // usuario ajusta data/hora/fim nos seletores antes de salvar.
+        val start = LocalDateTime.now(zone).withMinute(0).withSecond(0).withNano(0).plusHours(1)
+        val end = start.plusHours(1)
+        composing.value = Composing.NewEvent(
+            startDate = start.toLocalDate(),
+            startTime = start.toLocalTime(),
+            endDate = end.toLocalDate(),
+            endTime = end.toLocalTime(),
+        )
+    }
+
     fun cancelComposing() { composing.value = null }
 
     fun updateComposing(update: (Composing) -> Composing) {
@@ -77,15 +99,26 @@ class AgendaViewModel(
             }
             is Composing.NewEvent -> {
                 if (current.title.isBlank()) { composing.value = null; return }
-                val start = LocalDate.now()
-                    .atTime(LocalTime.now().withSecond(0).withNano(0))
-                    .plusHours(1)
-                    .atZone(ZoneId.systemDefault()).toInstant()
+                val startAt: Instant
+                val endAt: Instant
+                if (current.allDay) {
+                    // Dia inteiro: do inicio do dia inicial ate o inicio do dia
+                    // seguinte ao dia final (fim exclusivo, como o Google espera).
+                    val endDay = if (current.endDate.isBefore(current.startDate)) current.startDate else current.endDate
+                    startAt = current.startDate.atStartOfDay(zone).toInstant()
+                    endAt = endDay.plusDays(1).atStartOfDay(zone).toInstant()
+                } else {
+                    startAt = current.startDate.atTime(current.startTime).atZone(zone).toInstant()
+                    val chosenEnd = current.endDate.atTime(current.endTime).atZone(zone).toInstant()
+                    // Fim invalido (anterior ou igual ao inicio) vira bloco de 1h.
+                    endAt = if (chosenEnd.isAfter(startAt)) chosenEnd else startAt.plusSeconds(60 * 60)
+                }
                 val event = CalendarEvent(
                     title = current.title.trim(),
-                    startAt = start,
-                    endAt = start.plusSeconds(60 * 60),
-                    timeZone = ZoneId.systemDefault().id,
+                    startAt = startAt,
+                    endAt = endAt,
+                    timeZone = zone.id,
+                    isAllDay = current.allDay,
                     location = current.location.trim().ifBlank { null },
                     source = CalendarEvent.SOURCE_LOCAL,
                     updatedAt = now,
