@@ -82,6 +82,42 @@ class AgendaViewModelTest {
     }
 
     @Test
+    fun `editar evento preserva id externalId e source e aplica as mudancas`() = runTest(dispatcher) {
+        val repo = FakeEventRepository()
+        val vm = AgendaViewModel(FakeTaskRepository(), repo)
+        val date = LocalDate.of(2026, 12, 20)
+        val original = CalendarEvent(
+            id = 7,
+            title = "Reuniao",
+            startAt = date.atTime(LocalTime.of(9, 0)).atZone(zone).toInstant(),
+            endAt = date.atTime(LocalTime.of(10, 0)).atZone(zone).toInstant(),
+            source = CalendarEvent.SOURCE_GOOGLE,
+            externalId = "g7",
+            etag = "\"e7\"",
+        )
+        vm.startEditEvent(original)
+        vm.updateComposing {
+            (it as Composing.NewEvent).copy(
+                title = "Reuniao movida",
+                startTime = LocalTime.of(11, 0),
+                endTime = LocalTime.of(12, 0),
+            )
+        }
+
+        vm.saveComposing()
+        runCurrent()
+
+        val saved = repo.saved!!
+        assertEquals(7L, saved.id)
+        assertEquals("g7", saved.externalId)
+        assertEquals(CalendarEvent.SOURCE_GOOGLE, saved.source)
+        assertEquals("\"e7\"", saved.etag)
+        assertEquals("Reuniao movida", saved.title)
+        assertEquals(date.atTime(LocalTime.of(11, 0)).atZone(zone).toInstant(), saved.startAt)
+        assertEquals(date.atTime(LocalTime.of(12, 0)).atZone(zone).toInstant(), saved.endAt)
+    }
+
+    @Test
     fun `fim anterior ao inicio vira bloco de uma hora`() = runTest(dispatcher) {
         val repo = FakeEventRepository()
         val vm = AgendaViewModel(FakeTaskRepository(), repo)

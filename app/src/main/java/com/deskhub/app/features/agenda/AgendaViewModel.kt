@@ -35,6 +35,9 @@ sealed interface Composing {
         val startTime: LocalTime = LocalTime.now(),
         val endDate: LocalDate = LocalDate.now(),
         val endTime: LocalTime = LocalTime.now(),
+        // Evento sendo editado (null = criacao). Guardado inteiro para preservar
+        // id/source/externalId/etag ao salvar — o resto vira copia por cima dele.
+        val editing: CalendarEvent? = null,
     ) : Composing
 }
 
@@ -71,6 +74,23 @@ class AgendaViewModel(
             startTime = start.toLocalTime(),
             endDate = end.toLocalDate(),
             endTime = end.toLocalTime(),
+        )
+    }
+
+    fun startEditEvent(event: CalendarEvent) {
+        val start = event.startAt.atZone(zone)
+        // O fim de um evento de dia inteiro e exclusivo (meia-noite do dia
+        // seguinte); recuar 1s devolve o ultimo dia real para o seletor.
+        val end = (if (event.isAllDay) event.endAt.minusSeconds(1) else event.endAt).atZone(zone)
+        composing.value = Composing.NewEvent(
+            title = event.title,
+            location = event.location.orEmpty(),
+            allDay = event.isAllDay,
+            startDate = start.toLocalDate(),
+            startTime = start.toLocalTime(),
+            endDate = end.toLocalDate(),
+            endTime = end.toLocalTime(),
+            editing = event,
         )
     }
 
@@ -113,14 +133,16 @@ class AgendaViewModel(
                     // Fim invalido (anterior ou igual ao inicio) vira bloco de 1h.
                     endAt = if (chosenEnd.isAfter(startAt)) chosenEnd else startAt.plusSeconds(60 * 60)
                 }
-                val event = CalendarEvent(
+                // Edicao: copia por cima do original para preservar os campos de
+                // sync (id, source, externalId, etag). Criacao: evento local novo.
+                val base = current.editing ?: CalendarEvent(title = "", startAt = startAt, endAt = endAt)
+                val event = base.copy(
                     title = current.title.trim(),
                     startAt = startAt,
                     endAt = endAt,
                     timeZone = zone.id,
                     isAllDay = current.allDay,
                     location = current.location.trim().ifBlank { null },
-                    source = CalendarEvent.SOURCE_LOCAL,
                     updatedAt = now,
                 )
                 viewModelScope.launch {

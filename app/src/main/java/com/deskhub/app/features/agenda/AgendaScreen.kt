@@ -78,6 +78,7 @@ fun AgendaScreen(serviceLocator: ServiceLocator, modifier: Modifier = Modifier) 
         onCancelComposing = vm::cancelComposing,
         onStartNewEvent = vm::startNewEvent,
         onStartNewTask = vm::startNewTask,
+        onStartEditEvent = vm::startEditEvent,
         onToggleTask = vm::toggleTask,
         onDeleteTask = vm::deleteTask,
         onDeleteEvent = vm::deleteEvent,
@@ -93,6 +94,7 @@ fun AgendaContent(
     onCancelComposing: () -> Unit,
     onStartNewEvent: () -> Unit,
     onStartNewTask: () -> Unit,
+    onStartEditEvent: (CalendarEvent) -> Unit,
     onToggleTask: (Task) -> Unit,
     onDeleteTask: (Task) -> Unit,
     onDeleteEvent: (CalendarEvent) -> Unit,
@@ -140,7 +142,11 @@ fun AgendaContent(
                 item { Text("No events scheduled.", style = typography.body, color = colors.textSecondary) }
             } else {
                 items(items = state.events, key = { "e-${it.id}" }) { event ->
-                    EventRow(event = event, onDelete = { onDeleteEvent(event) })
+                    EventRow(
+                        event = event,
+                        onEdit = { onStartEditEvent(event) },
+                        onDelete = { onDeleteEvent(event) },
+                    )
                 }
             }
 
@@ -223,7 +229,7 @@ private fun Composer(
         Text(
             text = when (composing) {
                 is Composing.NewTask -> "New task"
-                is Composing.NewEvent -> "New event"
+                is Composing.NewEvent -> if (composing.editing != null) "Edit event" else "New event"
             },
             style = typography.title,
             color = colors.textPrimary,
@@ -491,7 +497,7 @@ private fun TaskRow(task: Task, onToggle: () -> Unit, onDelete: () -> Unit) {
 }
 
 @Composable
-private fun EventRow(event: CalendarEvent, onDelete: () -> Unit) {
+private fun EventRow(event: CalendarEvent, onEdit: () -> Unit, onDelete: () -> Unit) {
     val colors = DeskHubTheme.colors
     val typography = DeskHubTheme.typography
     val spacing = DeskHubTheme.spacing
@@ -511,7 +517,8 @@ private fun EventRow(event: CalendarEvent, onDelete: () -> Unit) {
                 .background(colors.accentSecondary),
         )
         Spacer(Modifier.width(spacing.md))
-        Column(modifier = Modifier.weight(1f)) {
+        // Tocar no corpo do evento abre o compositor em modo edicao.
+        Column(modifier = Modifier.weight(1f).clickable(onClick = onEdit)) {
             Text(event.title, style = typography.body, color = colors.textPrimary, maxLines = 1, overflow = TextOverflow.Ellipsis)
             val dt = event.startAt.atZone(ZoneId.systemDefault())
                 .format(DateTimeFormatter.ofPattern("EEE d MMM · HH:mm", Locale.getDefault()))
