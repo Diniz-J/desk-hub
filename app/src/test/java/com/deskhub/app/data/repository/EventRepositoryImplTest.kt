@@ -6,6 +6,7 @@ import com.deskhub.app.domain.model.CalendarEvent
 import com.deskhub.app.domain.model.PendingState
 import com.deskhub.app.domain.model.SyncOperationType
 import com.deskhub.app.domain.model.SyncState
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
@@ -60,6 +61,36 @@ class EventRepositoryImplTest {
         assertEquals(PendingState.PENDING.name, op.state)
         // A mutacao local pede uma passada de sincronizacao.
         assertEquals(1, scheduler.requests)
+    }
+
+    @Test
+    fun `observeInRange retorna so eventos que cruzam a janela`() = runBlocking {
+        fun entity(id: Long, start: Long, end: Long) = EventEntity(
+            id = id,
+            title = "e$id",
+            description = null,
+            startAt = start,
+            endAt = end,
+            timeZone = "UTC",
+            isAllDay = false,
+            location = null,
+            source = CalendarEvent.SOURCE_LOCAL,
+            externalId = null,
+            etag = null,
+            syncState = SyncState.SYNCED.name,
+            updatedAt = 0,
+            lastSyncedAt = 0,
+        )
+        // Janela [100, 200).
+        eventDao.rows[1] = entity(1, start = 50, end = 90)   // terminou antes de from -> fora
+        eventDao.rows[2] = entity(2, start = 50, end = 150)  // em andamento na janela -> dentro
+        eventDao.rows[3] = entity(3, start = 120, end = 180) // comeca dentro -> dentro
+        eventDao.rows[4] = entity(4, start = 200, end = 260) // comeca no teto (>= to) -> fora
+        eventDao.rows[5] = entity(5, start = 250, end = 300) // depois da janela -> fora
+
+        val result = repo.observeInRange(Instant.ofEpochMilli(100), Instant.ofEpochMilli(200)).first()
+
+        assertEquals(listOf(2L, 3L), result.map { it.id })
     }
 
     @Test

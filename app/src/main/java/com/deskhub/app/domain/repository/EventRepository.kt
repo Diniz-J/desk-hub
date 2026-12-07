@@ -7,6 +7,9 @@ import java.time.Instant
 interface EventRepository {
     fun observeAll(): Flow<List<CalendarEvent>>
     fun observeUpcoming(from: Instant): Flow<List<CalendarEvent>>
+
+    /** Eventos na janela [from, to): usada pela agenda (proximos dias). */
+    fun observeInRange(from: Instant, to: Instant): Flow<List<CalendarEvent>>
     suspend fun upsert(event: CalendarEvent): Long
     suspend fun delete(id: Long)
 

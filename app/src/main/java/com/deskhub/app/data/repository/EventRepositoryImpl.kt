@@ -37,6 +37,10 @@ class EventRepositoryImpl(
     override fun observeUpcoming(from: Instant): Flow<List<CalendarEvent>> =
         eventDao.observeUpcoming(from.toEpochMilli()).map { rows -> rows.map(EventEntity::toDomain) }
 
+    override fun observeInRange(from: Instant, to: Instant): Flow<List<CalendarEvent>> =
+        eventDao.observeInRange(from.toEpochMilli(), to.toEpochMilli())
+            .map { rows -> rows.map(EventEntity::toDomain) }
+
     override fun observePendingCount(): Flow<Int> = pendingOperationDao.observeCount()
 
     override fun observeConflictCount(): Flow<Int> = eventDao.observeConflictCount()

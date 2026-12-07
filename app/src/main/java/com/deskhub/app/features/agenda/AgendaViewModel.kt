@@ -36,9 +36,16 @@ class AgendaViewModel(
 
     private val composing = MutableStateFlow<Composing?>(null)
 
+    // A agenda mostra apenas os proximos 7 dias: do inicio de hoje ate o fim do
+    // 7o dia. A janela e fixada quando o ViewModel nasce (a tela recria o VM ao
+    // reabrir), espelhando o padrao do observeUpcoming anterior.
+    private val zone = ZoneId.systemDefault()
+    private val windowFrom = LocalDate.now(zone).atStartOfDay(zone).toInstant()
+    private val windowTo = LocalDate.now(zone).plusDays(AGENDA_WINDOW_DAYS).atStartOfDay(zone).toInstant()
+
     val uiState: StateFlow<AgendaUiState> = combine(
         taskRepository.observeAll(),
-        eventRepository.observeUpcoming(Instant.now().minusSeconds(60 * 60 * 24)),
+        eventRepository.observeInRange(windowFrom, windowTo),
         composing,
     ) { tasks, events, c -> AgendaUiState(tasks, events, c) }
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000L), AgendaUiState())
@@ -110,5 +117,9 @@ class AgendaViewModel(
         @Suppress("UNCHECKED_CAST")
         override fun <T : ViewModel> create(modelClass: Class<T>): T =
             AgendaViewModel(taskRepository, eventRepository) as T
+    }
+
+    private companion object {
+        const val AGENDA_WINDOW_DAYS = 7L
     }
 }

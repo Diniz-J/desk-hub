@@ -44,6 +44,13 @@ class FakeEventDao : EventDao {
     override fun observeUpcoming(from: Long): Flow<List<EventEntity>> =
         flowOf(rows.values.filter { it.syncState != "PENDING_DELETE" && it.endAt >= from })
 
+    override fun observeInRange(from: Long, to: Long): Flow<List<EventEntity>> =
+        flowOf(
+            rows.values
+                .filter { it.syncState != "PENDING_DELETE" && it.endAt >= from && it.startAt < to }
+                .sortedBy { it.startAt },
+        )
+
     override suspend fun getById(id: Long): EventEntity? = rows[id]
 
     override suspend fun getByExternalId(externalId: String): EventEntity? =
