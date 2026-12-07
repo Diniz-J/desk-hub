@@ -16,6 +16,10 @@ import androidx.compose.ui.graphics.Color
 enum class ColorPalette(val displayName: String) {
     SAGE("Sage"),
     SLATE("Slate"),
+    OCEAN("Ocean"),
+    ROYAL("Royal"),
+    LAVENDER("Lavender"),
+    CHERRY("Cherry"),
     CLAY("Clay"),
     MONO("Mono"),
     ;
@@ -37,6 +41,10 @@ data class PaletteScheme(val light: DeskHubColors, val dark: DeskHubColors)
 internal fun ColorPalette.scheme(): PaletteScheme = when (this) {
     ColorPalette.SAGE -> PaletteScheme(LightDeskHubColors, DarkDeskHubColors)
     ColorPalette.SLATE -> SlateScheme
+    ColorPalette.OCEAN -> OceanScheme
+    ColorPalette.ROYAL -> RoyalScheme
+    ColorPalette.LAVENDER -> LavenderScheme
+    ColorPalette.CHERRY -> CherryScheme
     ColorPalette.CLAY -> ClayScheme
     ColorPalette.MONO -> MonoScheme
 }
@@ -65,6 +73,118 @@ private val SlateScheme = PaletteScheme(
         textMuted = Color(0xFF8A99AB),
         accent = Color(0xFF7FA3CC),
         accentSecondary = Color(0xFF9DB4C2),
+        isDark = true,
+    ),
+)
+
+// --- Ocean: teal/turquesa, agua ---
+private val OceanScheme = PaletteScheme(
+    light = DeskHubColors(
+        background = Color(0xFFE6F0F0),
+        surface = Color(0xFFCDE0E0),
+        surfaceMuted = Color(0xFFDCEAEA),
+        divider = Color(0xFFCDE0E0),
+        textPrimary = Color(0xFF1E3838),
+        textSecondary = Color(0xFF2F4D4D),
+        textMuted = Color(0xFF5E8484),
+        accent = Color(0xFF2E8B8B),
+        accentSecondary = Color(0xFF6FAAAA),
+        isDark = false,
+    ),
+    dark = DeskHubColors(
+        background = Color(0xFF16292A),
+        surface = Color(0xFF22393A),
+        surfaceMuted = Color(0xFF0F1E1F),
+        divider = Color(0xFF22393A),
+        textPrimary = Color(0xFFE6F0F0),
+        textSecondary = Color(0xFFC6DCDC),
+        textMuted = Color(0xFF7FA6A6),
+        accent = Color(0xFF4FB0AF),
+        accentSecondary = Color(0xFF86C0BF),
+        isDark = true,
+    ),
+)
+
+// --- Royal: azul royal vibrante, saturado ---
+private val RoyalScheme = PaletteScheme(
+    light = DeskHubColors(
+        background = Color(0xFFEAEDF6),
+        surface = Color(0xFFD2D9EC),
+        surfaceMuted = Color(0xFFE0E5F2),
+        divider = Color(0xFFD2D9EC),
+        textPrimary = Color(0xFF232A44),
+        textSecondary = Color(0xFF333C5C),
+        textMuted = Color(0xFF656F94),
+        accent = Color(0xFF3A4F9E),
+        accentSecondary = Color(0xFF7382BD),
+        isDark = false,
+    ),
+    dark = DeskHubColors(
+        background = Color(0xFF1A1F33),
+        surface = Color(0xFF272E47),
+        surfaceMuted = Color(0xFF121624),
+        divider = Color(0xFF272E47),
+        textPrimary = Color(0xFFEAEDF6),
+        textSecondary = Color(0xFFCBD3E6),
+        textMuted = Color(0xFF808CB4),
+        accent = Color(0xFF6479D6),
+        accentSecondary = Color(0xFF9AA6D4),
+        isDark = true,
+    ),
+)
+
+// --- Lavender: roxo suave ---
+private val LavenderScheme = PaletteScheme(
+    light = DeskHubColors(
+        background = Color(0xFFEFECF4),
+        surface = Color(0xFFDED7E8),
+        surfaceMuted = Color(0xFFE7E2EF),
+        divider = Color(0xFFDED7E8),
+        textPrimary = Color(0xFF2F2838),
+        textSecondary = Color(0xFF433A52),
+        textMuted = Color(0xFF7A6E8C),
+        accent = Color(0xFF8268A6),
+        accentSecondary = Color(0xFF9B8BB5),
+        isDark = false,
+    ),
+    dark = DeskHubColors(
+        background = Color(0xFF231E2B),
+        surface = Color(0xFF332B3E),
+        surfaceMuted = Color(0xFF191520),
+        divider = Color(0xFF332B3E),
+        textPrimary = Color(0xFFEFECF4),
+        textSecondary = Color(0xFFD6CEE2),
+        textMuted = Color(0xFF9A8CAE),
+        accent = Color(0xFFA98FCC),
+        accentSecondary = Color(0xFFB7A9CE),
+        isDark = true,
+    ),
+)
+
+// --- Cherry: vermelho/rosa quente, vinho ---
+private val CherryScheme = PaletteScheme(
+    light = DeskHubColors(
+        background = Color(0xFFF5EAEC),
+        surface = Color(0xFFE8D4D8),
+        surfaceMuted = Color(0xFFEFE2E4),
+        divider = Color(0xFFE8D4D8),
+        textPrimary = Color(0xFF3A262A),
+        textSecondary = Color(0xFF513840),
+        textMuted = Color(0xFF8C6670),
+        accent = Color(0xFFB14759),
+        accentSecondary = Color(0xFFC08088),
+        isDark = false,
+    ),
+    dark = DeskHubColors(
+        background = Color(0xFF2A1D20),
+        surface = Color(0xFF3B2A2E),
+        surfaceMuted = Color(0xFF1F1416),
+        divider = Color(0xFF3B2A2E),
+        textPrimary = Color(0xFFF5EAEC),
+        textSecondary = Color(0xFFE2CED3),
+        textMuted = Color(0xFFB07E88),
+        accent = Color(0xFFCC6274),
+        accentSecondary = Color(0xFFC2919A),
         isDark = true,
     ),
 )

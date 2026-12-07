@@ -6,6 +6,8 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
@@ -464,12 +466,17 @@ private fun ThemeChip(selected: Boolean, label: String, onClick: () -> Unit) {
     }
 }
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun PaletteOptions(selected: ColorPalette, onSelect: (ColorPalette) -> Unit) {
     val spacing = DeskHubTheme.spacing
     // A amostra segue o modo atual (dia/noite), que e ortogonal a paleta.
     val isDark = DeskHubTheme.colors.isDark
-    Row(horizontalArrangement = Arrangement.spacedBy(spacing.sm)) {
+    // FlowRow quebra linha: com 8 paletas uma Row unica estouraria a largura.
+    FlowRow(
+        horizontalArrangement = Arrangement.spacedBy(spacing.sm),
+        verticalArrangement = Arrangement.spacedBy(spacing.sm),
+    ) {
         ColorPalette.values().forEach { palette ->
             PaletteSwatch(
                 palette = palette,
