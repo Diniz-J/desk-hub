@@ -107,9 +107,6 @@ dependencies {
     implementation(libs.okhttp)
     implementation(libs.kotlinx.serialization.json)
 
-    // Icones de clima animados (Meteocons via Lottie)
-    implementation(libs.lottie.compose)
-
     // Autorizacao de escopos do Google Calendar (Google Identity Services)
     implementation(libs.play.services.auth)
 
