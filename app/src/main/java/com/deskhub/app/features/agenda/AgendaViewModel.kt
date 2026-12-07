@@ -26,7 +26,12 @@ data class AgendaUiState(
 )
 
 sealed interface Composing {
-    data class NewTask(val title: String = "", val description: String = "") : Composing
+    data class NewTask(
+        val title: String = "",
+        val description: String = "",
+        val hasDueDate: Boolean = false,
+        val dueDate: LocalDate = LocalDate.now(),
+    ) : Composing
     data class NewEvent(
         val title: String = "",
         val location: String = "",
@@ -35,6 +40,9 @@ sealed interface Composing {
         val startTime: LocalTime = LocalTime.now(),
         val endDate: LocalDate = LocalDate.now(),
         val endTime: LocalTime = LocalTime.now(),
+        // Evento sendo editado (null = criacao). Guardado inteiro para preservar
+        // id/source/externalId/etag ao salvar — o resto vira copia por cima dele.
+        val editing: CalendarEvent? = null,
     ) : Composing
 }
 
@@ -74,6 +82,23 @@ class AgendaViewModel(
         )
     }
 
+    fun startEditEvent(event: CalendarEvent) {
+        val start = event.startAt.atZone(zone)
+        // O fim de um evento de dia inteiro e exclusivo (meia-noite do dia
+        // seguinte); recuar 1s devolve o ultimo dia real para o seletor.
+        val end = (if (event.isAllDay) event.endAt.minusSeconds(1) else event.endAt).atZone(zone)
+        composing.value = Composing.NewEvent(
+            title = event.title,
+            location = event.location.orEmpty(),
+            allDay = event.isAllDay,
+            startDate = start.toLocalDate(),
+            startTime = start.toLocalTime(),
+            endDate = end.toLocalDate(),
+            endTime = end.toLocalTime(),
+            editing = event,
+        )
+    }
+
     fun cancelComposing() { composing.value = null }
 
     fun updateComposing(update: (Composing) -> Composing) {
@@ -89,6 +114,7 @@ class AgendaViewModel(
                 val task = Task(
                     title = current.title.trim(),
                     description = current.description.trim().ifBlank { null },
+                    dueDate = if (current.hasDueDate) current.dueDate.atStartOfDay(zone).toInstant() else null,
                     createdAt = now,
                     updatedAt = now,
                 )
@@ -113,14 +139,16 @@ class AgendaViewModel(
                     // Fim invalido (anterior ou igual ao inicio) vira bloco de 1h.
                     endAt = if (chosenEnd.isAfter(startAt)) chosenEnd else startAt.plusSeconds(60 * 60)
                 }
-                val event = CalendarEvent(
+                // Edicao: copia por cima do original para preservar os campos de
+                // sync (id, source, externalId, etag). Criacao: evento local novo.
+                val base = current.editing ?: CalendarEvent(title = "", startAt = startAt, endAt = endAt)
+                val event = base.copy(
                     title = current.title.trim(),
                     startAt = startAt,
                     endAt = endAt,
                     timeZone = zone.id,
                     isAllDay = current.allDay,
                     location = current.location.trim().ifBlank { null },
-                    source = CalendarEvent.SOURCE_LOCAL,
                     updatedAt = now,
                 )
                 viewModelScope.launch {

@@ -78,6 +78,7 @@ fun AgendaScreen(serviceLocator: ServiceLocator, modifier: Modifier = Modifier) 
         onCancelComposing = vm::cancelComposing,
         onStartNewEvent = vm::startNewEvent,
         onStartNewTask = vm::startNewTask,
+        onStartEditEvent = vm::startEditEvent,
         onToggleTask = vm::toggleTask,
         onDeleteTask = vm::deleteTask,
         onDeleteEvent = vm::deleteEvent,
@@ -93,6 +94,7 @@ fun AgendaContent(
     onCancelComposing: () -> Unit,
     onStartNewEvent: () -> Unit,
     onStartNewTask: () -> Unit,
+    onStartEditEvent: (CalendarEvent) -> Unit,
     onToggleTask: (Task) -> Unit,
     onDeleteTask: (Task) -> Unit,
     onDeleteEvent: (CalendarEvent) -> Unit,
@@ -140,7 +142,11 @@ fun AgendaContent(
                 item { Text("No events scheduled.", style = typography.body, color = colors.textSecondary) }
             } else {
                 items(items = state.events, key = { "e-${it.id}" }) { event ->
-                    EventRow(event = event, onDelete = { onDeleteEvent(event) })
+                    EventRow(
+                        event = event,
+                        onEdit = { onStartEditEvent(event) },
+                        onDelete = { onDeleteEvent(event) },
+                    )
                 }
             }
 
@@ -211,7 +217,7 @@ private fun Composer(
     val typography = DeskHubTheme.typography
 
     // Qual seletor de data/hora esta aberto (null = nenhum).
-    var picker by remember { mutableStateOf<EventPicker?>(null) }
+    var picker by remember { mutableStateOf<ComposerPicker?>(null) }
 
     Column(
         modifier = Modifier
@@ -223,7 +229,7 @@ private fun Composer(
         Text(
             text = when (composing) {
                 is Composing.NewTask -> "New task"
-                is Composing.NewEvent -> "New event"
+                is Composing.NewEvent -> if (composing.editing != null) "Edit event" else "New event"
             },
             style = typography.title,
             color = colors.textPrimary,
@@ -268,6 +274,30 @@ private fun Composer(
             modifier = Modifier.fillMaxWidth(),
         )
 
+        if (composing is Composing.NewTask) {
+            Spacer(Modifier.height(spacing.sm))
+            Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth()) {
+                Text("Due date", style = typography.body, color = colors.textPrimary, modifier = Modifier.weight(1f))
+                Switch(
+                    checked = composing.hasDueDate,
+                    onCheckedChange = { checked -> onUpdate { (it as Composing.NewTask).copy(hasDueDate = checked) } },
+                )
+            }
+            if (composing.hasDueDate) {
+                DateTimeRow(
+                    label = "On",
+                    date = composing.dueDate,
+                    time = LocalTime.MIDNIGHT,
+                    showTime = false,
+                    onDateClick = { picker = ComposerPicker.TaskDue },
+                    onTimeClick = {},
+                )
+            }
+        }
+
+        // Fim antes do inicio bloqueia o salvamento (em vez de corrigir calado).
+        val eventRangeInvalid = (composing as? Composing.NewEvent)?.let { it.endsBeforeItStarts() } ?: false
+
         if (composing is Composing.NewEvent) {
             Spacer(Modifier.height(spacing.sm))
             Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth()) {
@@ -282,31 +312,37 @@ private fun Composer(
                 date = composing.startDate,
                 time = composing.startTime,
                 showTime = !composing.allDay,
-                onDateClick = { picker = EventPicker.StartDate },
-                onTimeClick = { picker = EventPicker.StartTime },
+                onDateClick = { picker = ComposerPicker.StartDate },
+                onTimeClick = { picker = ComposerPicker.StartTime },
             )
             DateTimeRow(
                 label = "Ends",
                 date = composing.endDate,
                 time = composing.endTime,
                 showTime = !composing.allDay,
-                onDateClick = { picker = EventPicker.EndDate },
-                onTimeClick = { picker = EventPicker.EndTime },
+                onDateClick = { picker = ComposerPicker.EndDate },
+                onTimeClick = { picker = ComposerPicker.EndTime },
             )
+            if (eventRangeInvalid) {
+                Spacer(Modifier.height(spacing.xs))
+                Text("Ends before it starts", style = typography.label, color = colors.accent)
+            }
         }
 
         Spacer(Modifier.height(spacing.md))
         Row(horizontalArrangement = Arrangement.spacedBy(spacing.sm)) {
             TextButton(onClick = onCancel) { Text("Cancel", color = colors.textMuted) }
-            TextButton(onClick = onSave) { Text("Save", color = colors.accent) }
+            TextButton(onClick = onSave, enabled = !eventRangeInvalid) {
+                Text("Save", color = if (eventRangeInvalid) colors.textMuted else colors.accent)
+            }
         }
     }
 
-    // Dialogos dos seletores. So existem quando se compoe um evento.
+    // Dialogos dos seletores do evento.
     val event = composing as? Composing.NewEvent
     if (event != null) {
         when (picker) {
-            EventPicker.StartDate -> DatePickerModal(
+            ComposerPicker.StartDate -> DatePickerModal(
                 initial = event.startDate,
                 onPick = { d ->
                     // Mantem o fim coerente: nunca antes do inicio.
@@ -315,31 +351,46 @@ private fun Composer(
                 },
                 onDismiss = { picker = null },
             )
-            EventPicker.EndDate -> DatePickerModal(
+            ComposerPicker.EndDate -> DatePickerModal(
                 initial = event.endDate,
                 onPick = { d -> onUpdate { (it as Composing.NewEvent).copy(endDate = d) }; picker = null },
                 onDismiss = { picker = null },
             )
-            EventPicker.StartTime -> TimePickerModal(
+            ComposerPicker.StartTime -> TimePickerModal(
                 initial = event.startTime,
                 onPick = { t -> onUpdate { (it as Composing.NewEvent).copy(startTime = t) }; picker = null },
                 onDismiss = { picker = null },
             )
-            EventPicker.EndTime -> TimePickerModal(
+            ComposerPicker.EndTime -> TimePickerModal(
                 initial = event.endTime,
                 onPick = { t -> onUpdate { (it as Composing.NewEvent).copy(endTime = t) }; picker = null },
                 onDismiss = { picker = null },
             )
-            null -> Unit
+            ComposerPicker.TaskDue, null -> Unit
         }
+    }
+
+    // Seletor de prazo da tarefa.
+    val task = composing as? Composing.NewTask
+    if (task != null && picker == ComposerPicker.TaskDue) {
+        DatePickerModal(
+            initial = task.dueDate,
+            onPick = { d -> onUpdate { (it as Composing.NewTask).copy(dueDate = d) }; picker = null },
+            onDismiss = { picker = null },
+        )
     }
 }
 
-/** Seletor de data/hora atualmente aberto no compositor de evento. */
-private enum class EventPicker { StartDate, StartTime, EndDate, EndTime }
+/** Seletor de data/hora atualmente aberto no compositor (evento ou tarefa). */
+private enum class ComposerPicker { StartDate, StartTime, EndDate, EndTime, TaskDue }
 
 private val pickerDateFormat: DateTimeFormatter = DateTimeFormatter.ofPattern("EEE d MMM", Locale.getDefault())
 private val pickerTimeFormat: DateTimeFormatter = DateTimeFormatter.ofPattern("HH:mm", Locale.getDefault())
+
+/** Fim do evento nao posterior ao inicio (dia inteiro compara so a data). */
+private fun Composing.NewEvent.endsBeforeItStarts(): Boolean =
+    if (allDay) endDate.isBefore(startDate)
+    else !endDate.atTime(endTime).isAfter(startDate.atTime(startTime))
 
 @Composable
 private fun DateTimeRow(
@@ -478,6 +529,15 @@ private fun TaskRow(task: Task, onToggle: () -> Unit, onDelete: () -> Unit) {
                     overflow = TextOverflow.Ellipsis,
                 )
             }
+            task.dueDate?.let { due ->
+                Text(
+                    text = "Due " + due.atZone(ZoneId.systemDefault()).format(pickerDateFormat),
+                    style = typography.bodySmall,
+                    color = colors.textMuted,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+            }
         }
         Icon(
             imageVector = Icons.Outlined.Delete,
@@ -491,7 +551,7 @@ private fun TaskRow(task: Task, onToggle: () -> Unit, onDelete: () -> Unit) {
 }
 
 @Composable
-private fun EventRow(event: CalendarEvent, onDelete: () -> Unit) {
+private fun EventRow(event: CalendarEvent, onEdit: () -> Unit, onDelete: () -> Unit) {
     val colors = DeskHubTheme.colors
     val typography = DeskHubTheme.typography
     val spacing = DeskHubTheme.spacing
@@ -511,7 +571,8 @@ private fun EventRow(event: CalendarEvent, onDelete: () -> Unit) {
                 .background(colors.accentSecondary),
         )
         Spacer(Modifier.width(spacing.md))
-        Column(modifier = Modifier.weight(1f)) {
+        // Tocar no corpo do evento abre o compositor em modo edicao.
+        Column(modifier = Modifier.weight(1f).clickable(onClick = onEdit)) {
             Text(event.title, style = typography.body, color = colors.textPrimary, maxLines = 1, overflow = TextOverflow.Ellipsis)
             val dt = event.startAt.atZone(ZoneId.systemDefault())
                 .format(DateTimeFormatter.ofPattern("EEE d MMM · HH:mm", Locale.getDefault()))
