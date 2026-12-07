@@ -19,6 +19,15 @@ interface EventDao {
     )
     fun observeUpcoming(from: Long): Flow<List<EventEntity>>
 
+    // Janela fechada [from, to): eventos que ainda nao terminaram (endAt >= from)
+    // e que comecam antes do teto (startAt < to). Usada pela agenda, que mostra
+    // apenas os proximos dias.
+    @Query(
+        "SELECT * FROM events WHERE syncState != 'PENDING_DELETE' " +
+            "AND endAt >= :from AND startAt < :to ORDER BY startAt ASC",
+    )
+    fun observeInRange(from: Long, to: Long): Flow<List<EventEntity>>
+
     @Query("SELECT * FROM events WHERE id = :id")
     suspend fun getById(id: Long): EventEntity?
 
