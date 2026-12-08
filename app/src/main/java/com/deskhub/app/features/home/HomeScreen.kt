@@ -32,10 +32,11 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import com.deskhub.app.core.design.DeskHubTheme
 import com.deskhub.app.di.ServiceLocator
-import com.deskhub.app.domain.model.CalendarEvent
 import com.deskhub.app.features.weather.WeatherIcon
 import com.deskhub.app.features.weather.weatherIconRes
-import java.time.ZoneId
+import java.time.Duration
+import java.time.Instant
+import java.time.ZonedDateTime
 import java.time.format.DateTimeFormatter
 import java.util.Locale
 import kotlin.math.roundToInt
@@ -217,6 +218,7 @@ private fun AmbientRow(state: HomeUiState, modifier: Modifier = Modifier) {
         verticalAlignment = Alignment.Top,
         modifier = modifier.fillMaxWidth(),
     ) {
+        val now = state.now
         val music = state.music
         AmbientTile(
             icon = Icons.Outlined.MusicNote,
@@ -229,22 +231,35 @@ private fun AmbientRow(state: HomeUiState, modifier: Modifier = Modifier) {
             muted = music !is MusicTileState.Playing || !music.isPlaying,
             modifier = Modifier.weight(1f),
         )
+
+        // Proximo compromisso: titulo em destaque e, abaixo, quanto falta. Fica
+        // em accent quando esta a menos de uma hora - o "ta chegando" do dia.
+        val event = state.nextEvent
+        val eventMinutes = event?.let { Duration.between(now.toInstant(), it.startAt).toMinutes() }
         AmbientTile(
             icon = Icons.Outlined.Event,
             title = "Next up",
-            body = state.nextEvent?.let(::formatEventPreview) ?: "No upcoming events",
-            muted = state.nextEvent == null,
+            body = event?.title ?: "No upcoming events",
+            caption = event?.let { formatRelative(it.startAt, now, pastLabel = "Now") },
+            captionAccent = eventMinutes != null && eventMinutes < IMMINENT_MINUTES,
+            muted = event == null,
             modifier = Modifier.weight(1f),
         )
+
+        // Pendencia: em vez de so a contagem, mostra a proxima tarefa. A legenda
+        // traz o prazo (accent se vencida) e, se houver mais, um "+N more".
+        val task = state.nextTask
+        val overdue = task?.dueDate?.isBefore(now.toInstant()) == true
+        val dueText = task?.dueDate?.let { formatRelative(it, now, pastLabel = "Overdue") }
+        val moreText = if (state.pendingTaskCount > 1) "+${state.pendingTaskCount - 1} more" else null
         AmbientTile(
             icon = Icons.Outlined.TaskAlt,
             title = "Pending",
-            body = when (state.pendingTaskCount) {
-                0 -> "Nothing pending"
-                1 -> "1 task"
-                else -> "${state.pendingTaskCount} tasks"
-            },
-            muted = state.pendingTaskCount == 0,
+            body = task?.title ?: "Nothing pending",
+            caption = if (task == null) null
+                else listOfNotNull(dueText, moreText).joinToString(" · ").ifBlank { null },
+            captionAccent = overdue,
+            muted = task == null,
             modifier = Modifier.weight(1f),
         )
     }
@@ -257,6 +272,8 @@ private fun AmbientTile(
     body: String,
     muted: Boolean,
     modifier: Modifier = Modifier,
+    caption: String? = null,
+    captionAccent: Boolean = false,
 ) {
     val colors = DeskHubTheme.colors
     val typography = DeskHubTheme.typography
@@ -287,11 +304,33 @@ private fun AmbientTile(
             maxLines = 1,
             overflow = TextOverflow.Ellipsis,
         )
+        if (caption != null) {
+            Spacer(Modifier.height(2.dp))
+            Text(
+                text = caption,
+                style = typography.label.copy(fontSize = 14.sp),
+                color = if (captionAccent) colors.accent else colors.textMuted,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
+        }
     }
 }
 
-private fun formatEventPreview(event: CalendarEvent): String {
-    val formatter = DateTimeFormatter.ofPattern("EEE HH:mm", Locale.getDefault())
-    val start = event.startAt.atZone(ZoneId.systemDefault()).format(formatter)
-    return "${event.title} · $start"
+// Quanto falta (ou ha quanto passou) para um instante, curto para o modo
+// ambiente. pastLabel cobre o caso ja vencido: "Overdue" numa tarefa, "Now"
+// num evento ja em andamento.
+private fun formatRelative(target: Instant, now: ZonedDateTime, pastLabel: String): String {
+    val minutes = Duration.between(now.toInstant(), target).toMinutes()
+    return when {
+        minutes < 0 -> pastLabel
+        minutes < 1 -> "Now"
+        minutes < 60 -> "in $minutes min"
+        minutes < 12 * 60 -> "in ${minutes / 60}h"
+        else -> target.atZone(now.zone)
+            .format(DateTimeFormatter.ofPattern("EEE HH:mm", Locale.getDefault()))
+    }
 }
+
+// Janela em que o proximo evento passa a chamar atencao (accent na legenda).
+private const val IMMINENT_MINUTES = 60L

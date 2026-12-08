@@ -5,6 +5,7 @@ import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.viewModelScope
 import com.deskhub.app.core.util.DeskHubClock
 import com.deskhub.app.domain.model.CalendarEvent
+import com.deskhub.app.domain.model.Task
 import com.deskhub.app.domain.repository.EventRepository
 import com.deskhub.app.domain.repository.TaskRepository
 import com.deskhub.app.domain.spotify.SpotifyRepository
@@ -24,6 +25,7 @@ import java.time.ZonedDateTime
 data class HomeUiState(
     val now: ZonedDateTime,
     val nextEvent: CalendarEvent? = null,
+    val nextTask: Task? = null,
     val pendingTaskCount: Int = 0,
     val weather: WeatherTileState = WeatherTileState.NoLocation,
     val music: MusicTileState = MusicTileState.Disconnected,
@@ -88,6 +90,9 @@ class HomeViewModel(
         HomeUiState(
             now = now,
             nextEvent = events.firstOrNull(),
+            // observePending ja ordena por dueDate ASC, entao o primeiro e a
+            // tarefa mais urgente - a que a Home destaca.
+            nextTask = pending.firstOrNull(),
             pendingTaskCount = pending.size,
             weather = weather,
             music = music,
