@@ -4,10 +4,12 @@ import android.content.Context
 import androidx.room.Database
 import androidx.room.Room
 import androidx.room.RoomDatabase
+import com.deskhub.app.data.local.dao.CalendarDao
 import com.deskhub.app.data.local.dao.EventDao
 import com.deskhub.app.data.local.dao.NoteDao
 import com.deskhub.app.data.local.dao.PendingOperationDao
 import com.deskhub.app.data.local.dao.TaskDao
+import com.deskhub.app.data.local.entity.CalendarEntity
 import com.deskhub.app.data.local.entity.EventEntity
 import com.deskhub.app.data.local.entity.NoteEntity
 import com.deskhub.app.data.local.entity.PendingOperationEntity
@@ -24,8 +26,9 @@ import com.deskhub.app.data.weather.local.WeatherDao
         PendingOperationEntity::class,
         SelectedLocationEntity::class,
         WeatherCacheEntity::class,
+        CalendarEntity::class,
     ],
-    version = 4,
+    version = 5,
     exportSchema = false,
 )
 abstract class DeskHubDatabase : RoomDatabase() {
@@ -34,6 +37,7 @@ abstract class DeskHubDatabase : RoomDatabase() {
     abstract fun eventDao(): EventDao
     abstract fun pendingOperationDao(): PendingOperationDao
     abstract fun weatherDao(): WeatherDao
+    abstract fun calendarDao(): CalendarDao
 
     companion object {
         private const val DB_NAME = "desk_hub.db"
@@ -47,7 +51,7 @@ abstract class DeskHubDatabase : RoomDatabase() {
             // downgrade — passa a falhar alto na abertura em vez de apagar os
             // dados em silencio. Tasks e notas sao locais (sem sync), entao um
             // wipe silencioso seria perda permanente.
-            .addMigrations(MIGRATION_2_3, MIGRATION_3_4)
+            .addMigrations(MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5)
             .fallbackToDestructiveMigrationFrom(1)
             .build()
     }

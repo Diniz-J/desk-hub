@@ -43,6 +43,10 @@ data class CalendarEvent(
     // Agrupa as ocorrencias materializadas de um evento recorrente (null = evento
     // avulso). So existe localmente; nao viaja para o Google.
     val seriesId: String? = null,
+    // Calendario de origem no Google (null = criado localmente ainda nao vinculado,
+    // ou evento legado anterior ao multi-calendario — tratado como o primary). Mira
+    // o push no calendario certo e distingue origens somente leitura.
+    val calendarId: String? = null,
 ) {
     companion object {
         const val SOURCE_LOCAL = "local"
