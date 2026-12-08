@@ -13,6 +13,16 @@ interface EventRepository {
     suspend fun upsert(event: CalendarEvent): Long
     suspend fun delete(id: Long)
 
+    /**
+     * Cria uma serie recorrente: grava todas as ocorrencias ja materializadas
+     * (mesmo seriesId) numa unica transacao, cada uma enfileirada para o Google
+     * como evento avulso. Um unico pedido de sync ao fim.
+     */
+    suspend fun createSeries(events: List<CalendarEvent>)
+
+    /** Exclui todas as ocorrencias de uma serie, com a mesma regra de [delete]. */
+    suspend fun deleteSeries(seriesId: String)
+
     /** Quantidade de mudancas locais aguardando sincronizacao com o Google. */
     fun observePendingCount(): Flow<Int>
 

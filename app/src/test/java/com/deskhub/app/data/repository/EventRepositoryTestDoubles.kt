@@ -56,6 +56,9 @@ class FakeEventDao : EventDao {
     override suspend fun getByExternalId(externalId: String): EventEntity? =
         rows.values.firstOrNull { it.externalId == externalId }
 
+    override suspend fun getBySeriesId(seriesId: String): List<EventEntity> =
+        rows.values.filter { it.seriesId == seriesId }
+
     override suspend fun upsert(event: EventEntity): Long {
         val id = if (event.id == 0L) nextId++ else event.id
         rows[id] = event.copy(id = id)
@@ -72,7 +75,7 @@ class FakeEventDao : EventDao {
 
     override suspend fun purgeSyncedOutsideWindow(from: Long, to: Long) {
         rows.entries.removeIf { (_, e) ->
-            e.syncState == "SYNCED" && (e.startAt >= to || e.endAt < from)
+            e.syncState == "SYNCED" && e.seriesId == null && (e.startAt >= to || e.endAt < from)
         }
     }
 

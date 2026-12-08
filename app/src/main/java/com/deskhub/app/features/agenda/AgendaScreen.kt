@@ -23,6 +23,7 @@ import androidx.compose.material.icons.outlined.Add
 import androidx.compose.material.icons.outlined.CheckCircle
 import androidx.compose.material.icons.outlined.Delete
 import androidx.compose.material.icons.outlined.RadioButtonUnchecked
+import androidx.compose.material.icons.outlined.Repeat
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.DatePicker
 import androidx.compose.material3.DatePickerDialog
@@ -53,13 +54,16 @@ import androidx.lifecycle.viewmodel.compose.viewModel
 import com.deskhub.app.core.design.DeskHubTheme
 import com.deskhub.app.di.ServiceLocator
 import com.deskhub.app.domain.model.CalendarEvent
+import com.deskhub.app.domain.model.RecurrenceFrequency
 import com.deskhub.app.domain.model.Task
+import java.time.DayOfWeek
 import java.time.Instant
 import java.time.LocalDate
 import java.time.LocalTime
 import java.time.ZoneId
 import java.time.ZoneOffset
 import java.time.format.DateTimeFormatter
+import java.time.format.TextStyle
 import java.util.Locale
 
 @Composable
@@ -82,6 +86,7 @@ fun AgendaScreen(serviceLocator: ServiceLocator, modifier: Modifier = Modifier) 
         onToggleTask = vm::toggleTask,
         onDeleteTask = vm::deleteTask,
         onDeleteEvent = vm::deleteEvent,
+        onDeleteEventSeries = vm::deleteEventSeries,
         modifier = modifier,
     )
 }
@@ -98,11 +103,15 @@ fun AgendaContent(
     onToggleTask: (Task) -> Unit,
     onDeleteTask: (Task) -> Unit,
     onDeleteEvent: (CalendarEvent) -> Unit,
+    onDeleteEventSeries: (String) -> Unit,
     modifier: Modifier = Modifier,
 ) {
     val spacing = DeskHubTheme.spacing
     val typography = DeskHubTheme.typography
     val colors = DeskHubTheme.colors
+
+    // Evento recorrente pendente de exclusao: abre o dialogo "esta / a serie".
+    var pendingDelete by remember { mutableStateOf<CalendarEvent?>(null) }
 
     Column(
         modifier = modifier
@@ -145,7 +154,8 @@ fun AgendaContent(
                     EventRow(
                         event = event,
                         onEdit = { onStartEditEvent(event) },
-                        onDelete = { onDeleteEvent(event) },
+                        // Serie pede confirmacao (esta / toda a serie); avulso exclui direto.
+                        onDelete = { if (event.seriesId != null) pendingDelete = event else onDeleteEvent(event) },
                     )
                 }
             }
@@ -171,7 +181,41 @@ fun AgendaContent(
                 }
             }
         }
+
+        pendingDelete?.let { event ->
+            RecurringDeleteDialog(
+                onThisEvent = { onDeleteEvent(event); pendingDelete = null },
+                onWholeSeries = { event.seriesId?.let(onDeleteEventSeries); pendingDelete = null },
+                onDismiss = { pendingDelete = null },
+            )
+        }
     }
+}
+
+/** Dialogo para excluir um evento recorrente: so esta ocorrencia ou a serie toda. */
+@Composable
+private fun RecurringDeleteDialog(
+    onThisEvent: () -> Unit,
+    onWholeSeries: () -> Unit,
+    onDismiss: () -> Unit,
+) {
+    val colors = DeskHubTheme.colors
+    val spacing = DeskHubTheme.spacing
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text("Delete recurring event", color = colors.textPrimary) },
+        text = { Text("This event repeats. What do you want to delete?", color = colors.textSecondary) },
+        confirmButton = {
+            Column(horizontalAlignment = Alignment.End) {
+                TextButton(onClick = onThisEvent) { Text("This event only", color = colors.accent) }
+                Spacer(Modifier.height(spacing.xs))
+                TextButton(onClick = onWholeSeries) { Text("Whole series", color = colors.accent) }
+            }
+        },
+        dismissButton = {
+            TextButton(onClick = onDismiss) { Text("Cancel", color = colors.textMuted) }
+        },
+    )
 }
 
 @Composable
@@ -327,6 +371,14 @@ private fun Composer(
                 Spacer(Modifier.height(spacing.xs))
                 Text("Ends before it starts", style = typography.label, color = colors.accent)
             }
+            // Recorrencia so na criacao; editar uma ocorrencia nao mexe na serie.
+            if (composing.editing == null) {
+                RecurrenceSection(
+                    event = composing,
+                    onUpdate = onUpdate,
+                    onPickUntil = { picker = ComposerPicker.RecurrenceUntil },
+                )
+            }
         }
 
         Spacer(Modifier.height(spacing.md))
@@ -366,6 +418,11 @@ private fun Composer(
                 onPick = { t -> onUpdate { (it as Composing.NewEvent).copy(endTime = t) }; picker = null },
                 onDismiss = { picker = null },
             )
+            ComposerPicker.RecurrenceUntil -> DatePickerModal(
+                initial = event.recurrenceUntil,
+                onPick = { d -> onUpdate { (it as Composing.NewEvent).copy(recurrenceUntil = d) }; picker = null },
+                onDismiss = { picker = null },
+            )
             ComposerPicker.TaskDue, null -> Unit
         }
     }
@@ -382,7 +439,7 @@ private fun Composer(
 }
 
 /** Seletor de data/hora atualmente aberto no compositor (evento ou tarefa). */
-private enum class ComposerPicker { StartDate, StartTime, EndDate, EndTime, TaskDue }
+private enum class ComposerPicker { StartDate, StartTime, EndDate, EndTime, RecurrenceUntil, TaskDue }
 
 private val pickerDateFormat: DateTimeFormatter = DateTimeFormatter.ofPattern("EEE d MMM", Locale.getDefault())
 private val pickerTimeFormat: DateTimeFormatter = DateTimeFormatter.ofPattern("HH:mm", Locale.getDefault())
@@ -432,6 +489,92 @@ private fun PickerChip(text: String, onClick: () -> Unit, modifier: Modifier = M
         style = typography.body,
         color = colors.textPrimary,
         modifier = modifier
+            .clip(RoundedCornerShape(10.dp))
+            .background(colors.surfaceMuted)
+            .clickable(onClick = onClick)
+            .padding(horizontal = spacing.md, vertical = spacing.sm),
+    )
+}
+
+/** Seletor de recorrencia do evento: frequencia, dias (semanal) e fim. */
+@Composable
+private fun RecurrenceSection(
+    event: Composing.NewEvent,
+    onUpdate: ((Composing) -> Composing) -> Unit,
+    onPickUntil: () -> Unit,
+) {
+    val colors = DeskHubTheme.colors
+    val typography = DeskHubTheme.typography
+    val spacing = DeskHubTheme.spacing
+
+    Spacer(Modifier.height(spacing.sm))
+    Text("Repeat", style = typography.label, color = colors.textMuted)
+    Spacer(Modifier.height(spacing.xs))
+    Row(horizontalArrangement = Arrangement.spacedBy(spacing.xs)) {
+        SelectChip("Never", event.frequency == null) {
+            onUpdate { (it as Composing.NewEvent).copy(frequency = null) }
+        }
+        SelectChip("Daily", event.frequency == RecurrenceFrequency.DAILY) {
+            onUpdate { (it as Composing.NewEvent).copy(frequency = RecurrenceFrequency.DAILY) }
+        }
+        SelectChip("Weekdays", event.frequency == RecurrenceFrequency.WEEKDAYS) {
+            onUpdate { (it as Composing.NewEvent).copy(frequency = RecurrenceFrequency.WEEKDAYS) }
+        }
+        SelectChip("Weekly", event.frequency == RecurrenceFrequency.WEEKLY) {
+            onUpdate {
+                val e = it as Composing.NewEvent
+                // Semanal comeca com o dia da ancora ja marcado.
+                e.copy(
+                    frequency = RecurrenceFrequency.WEEKLY,
+                    recurrenceWeekdays = e.recurrenceWeekdays.ifEmpty { setOf(e.startDate.dayOfWeek) },
+                )
+            }
+        }
+        SelectChip("Monthly", event.frequency == RecurrenceFrequency.MONTHLY) {
+            onUpdate { (it as Composing.NewEvent).copy(frequency = RecurrenceFrequency.MONTHLY) }
+        }
+    }
+
+    if (event.frequency == RecurrenceFrequency.WEEKLY) {
+        Spacer(Modifier.height(spacing.xs))
+        Row(horizontalArrangement = Arrangement.spacedBy(spacing.xs)) {
+            DayOfWeek.values().forEach { day ->
+                val selected = day in event.recurrenceWeekdays
+                SelectChip(day.getDisplayName(TextStyle.NARROW, Locale.getDefault()), selected) {
+                    onUpdate {
+                        val e = it as Composing.NewEvent
+                        val next = if (selected) e.recurrenceWeekdays - day else e.recurrenceWeekdays + day
+                        // Nunca deixa a serie semanal sem nenhum dia.
+                        e.copy(recurrenceWeekdays = next.ifEmpty { setOf(day) })
+                    }
+                }
+            }
+        }
+    }
+
+    if (event.frequency != null) {
+        DateTimeRow(
+            label = "Until",
+            date = event.recurrenceUntil,
+            time = LocalTime.MIDNIGHT,
+            showTime = false,
+            onDateClick = onPickUntil,
+            onTimeClick = {},
+        )
+    }
+}
+
+/** Chip selecionavel: texto em accent quando marcado, discreto quando nao. */
+@Composable
+private fun SelectChip(text: String, selected: Boolean, onClick: () -> Unit) {
+    val colors = DeskHubTheme.colors
+    val typography = DeskHubTheme.typography
+    val spacing = DeskHubTheme.spacing
+    Text(
+        text = text,
+        style = typography.label,
+        color = if (selected) colors.accent else colors.textMuted,
+        modifier = Modifier
             .clip(RoundedCornerShape(10.dp))
             .background(colors.surfaceMuted)
             .clickable(onClick = onClick)
@@ -573,7 +716,25 @@ private fun EventRow(event: CalendarEvent, onEdit: () -> Unit, onDelete: () -> U
         Spacer(Modifier.width(spacing.md))
         // Tocar no corpo do evento abre o compositor em modo edicao.
         Column(modifier = Modifier.weight(1f).clickable(onClick = onEdit)) {
-            Text(event.title, style = typography.body, color = colors.textPrimary, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Text(
+                    text = event.title,
+                    style = typography.body,
+                    color = colors.textPrimary,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.weight(1f, fill = false),
+                )
+                if (event.seriesId != null) {
+                    Spacer(Modifier.width(spacing.xs))
+                    Icon(
+                        imageVector = Icons.Outlined.Repeat,
+                        contentDescription = "Repeats",
+                        tint = colors.textMuted,
+                        modifier = Modifier.size(14.dp),
+                    )
+                }
+            }
             val dt = event.startAt.atZone(ZoneId.systemDefault())
                 .format(DateTimeFormatter.ofPattern("EEE d MMM · HH:mm", Locale.getDefault()))
             Text(
