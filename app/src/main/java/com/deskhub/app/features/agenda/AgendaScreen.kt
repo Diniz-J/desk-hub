@@ -708,7 +708,10 @@ private fun EventRow(
     val typography = DeskHubTheme.typography
     val spacing = DeskHubTheme.spacing
     // Cor do calendario de origem; cai para o accent quando ausente ou invalida.
-    val dotColor = parseHexColor(calendarColorHex) ?: colors.accentSecondary
+    // visibleOn garante contraste com o fundo do card para a cor nunca sumir
+    // (ex.: um calendario de cor quase preta num tema escuro).
+    val dotColor = parseHexColor(calendarColorHex)?.visibleOn(colors.surfaceMuted)
+        ?: colors.accentSecondary
 
     Row(
         verticalAlignment = Alignment.CenterVertically,
@@ -786,4 +789,27 @@ private fun parseHexColor(hex: String?): Color? {
     val value = raw.toLongOrNull(16) ?: return null
     val argb = if (raw.length == 6) value or 0xFF000000L else value
     return Color(argb.toInt())
+}
+
+private fun luminance(c: Color): Float = 0.299f * c.red + 0.587f * c.green + 0.114f * c.blue
+
+// Garante uma separacao minima de luminancia contra [background], misturando a
+// cor na direcao do branco (fundo escuro) ou do preto (fundo claro) so o
+// suficiente. Mantem o tema circadiano: a mesma cor nunca some, seja de dia ou
+// de noite. Devolve a propria cor quando ja contrasta.
+private fun Color.visibleOn(background: Color, minSeparation: Float = 0.25f): Color {
+    val bg = luminance(background)
+    val fg = luminance(this)
+    val gap = kotlin.math.abs(fg - bg)
+    if (gap >= minSeparation) return this
+    val target = if (bg < 0.5f) Color.White else Color.Black
+    val reach = kotlin.math.abs(luminance(target) - fg)
+    if (reach < 0.001f) return this
+    val t = ((minSeparation - gap) / reach).coerceIn(0f, 1f)
+    return Color(
+        red = red + (target.red - red) * t,
+        green = green + (target.green - green) * t,
+        blue = blue + (target.blue - blue) * t,
+        alpha = alpha,
+    )
 }
