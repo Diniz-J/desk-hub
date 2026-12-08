@@ -32,10 +32,17 @@ data class AgendaUiState(
     // Calendarios somente leitura (feriados, assinados): seus eventos aparecem,
     // mas nao podem ser editados nem excluidos.
     val readOnlyCalendarIds: Set<String> = emptySet(),
+    // Cor de cada calendario (id -> hex "#RRGGBB"), vinda do Google. Usada para
+    // colorir o marcador do evento por calendario de origem.
+    val calendarColors: Map<String, String> = emptyMap(),
 ) {
     /** Um evento e editavel a menos que venha de um calendario somente leitura. */
     fun isEditable(event: CalendarEvent): Boolean =
         event.calendarId == null || event.calendarId !in readOnlyCalendarIds
+
+    /** Hex da cor do calendario de origem do evento, ou null se nao houver. */
+    fun colorHexFor(event: CalendarEvent): String? =
+        event.calendarId?.let { calendarColors[it] }
 }
 
 sealed interface Composing {
@@ -86,7 +93,8 @@ class AgendaViewModel(
         calendarRepository.observeCalendars(),
     ) { tasks, events, c, calendars ->
         val readOnlyIds = calendars.filterNot { it.writable }.map { it.id }.toSet()
-        AgendaUiState(tasks, events, c, readOnlyIds)
+        val colors = calendars.mapNotNull { cal -> cal.colorHex?.let { cal.id to it } }.toMap()
+        AgendaUiState(tasks, events, c, readOnlyIds, colors)
     }
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000L), AgendaUiState())
 

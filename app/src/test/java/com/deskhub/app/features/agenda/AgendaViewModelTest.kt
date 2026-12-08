@@ -11,6 +11,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.flowOf
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.test.StandardTestDispatcher
 import kotlinx.coroutines.test.resetMain
 import kotlinx.coroutines.test.runCurrent
@@ -24,6 +25,7 @@ import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Test
 import java.time.DayOfWeek
+import java.time.Instant
 import java.time.LocalDate
 import java.time.LocalTime
 import java.time.ZoneId
@@ -202,6 +204,28 @@ class AgendaViewModelTest {
         assertTrue(series.all { it.endAt.epochSecond - it.startAt.epochSecond == 3600L })
         // Nada passou pelo caminho de evento avulso.
         assertNull(repo.saved)
+    }
+
+    @Test
+    fun `calendarColors mapeia cor por calendario e colorHexFor resolve pela origem`() = runTest(dispatcher) {
+        val repo = FakeCalendarRepository(
+            listOf(
+                Calendar(id = "primary", summary = "Primary", colorHex = "#4986e7", accessRole = Calendar.ACCESS_OWNER, selected = true),
+                Calendar(id = "holidays", summary = "Feriados", colorHex = null, accessRole = Calendar.ACCESS_READER, selected = true),
+            ),
+        )
+        val vm = AgendaViewModel(FakeTaskRepository(), FakeEventRepository(), repo)
+        // Precisa de um coletor ativo: o uiState usa WhileSubscribed.
+        backgroundScope.launch { vm.uiState.collect {} }
+        runCurrent()
+
+        val state = vm.uiState.value
+        // So calendarios com cor entram no mapa.
+        assertEquals(mapOf("primary" to "#4986e7"), state.calendarColors)
+        val now = Instant.now()
+        assertEquals("#4986e7", state.colorHexFor(CalendarEvent(title = "A", startAt = now, endAt = now, calendarId = "primary")))
+        assertNull(state.colorHexFor(CalendarEvent(title = "B", startAt = now, endAt = now, calendarId = "holidays")))
+        assertNull(state.colorHexFor(CalendarEvent(title = "C", startAt = now, endAt = now, calendarId = null)))
     }
 }
 

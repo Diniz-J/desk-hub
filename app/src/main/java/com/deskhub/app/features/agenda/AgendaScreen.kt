@@ -155,6 +155,7 @@ fun AgendaContent(
                     EventRow(
                         event = event,
                         editable = state.isEditable(event),
+                        calendarColorHex = state.colorHexFor(event),
                         onEdit = { onStartEditEvent(event) },
                         // Serie pede confirmacao (esta / toda a serie); avulso exclui direto.
                         onDelete = { if (event.seriesId != null) pendingDelete = event else onDeleteEvent(event) },
@@ -699,12 +700,15 @@ private fun TaskRow(task: Task, onToggle: () -> Unit, onDelete: () -> Unit) {
 private fun EventRow(
     event: CalendarEvent,
     editable: Boolean,
+    calendarColorHex: String? = null,
     onEdit: () -> Unit,
     onDelete: () -> Unit,
 ) {
     val colors = DeskHubTheme.colors
     val typography = DeskHubTheme.typography
     val spacing = DeskHubTheme.spacing
+    // Cor do calendario de origem; cai para o accent quando ausente ou invalida.
+    val dotColor = parseHexColor(calendarColorHex) ?: colors.accentSecondary
 
     Row(
         verticalAlignment = Alignment.CenterVertically,
@@ -718,7 +722,7 @@ private fun EventRow(
             modifier = Modifier
                 .size(8.dp)
                 .clip(CircleShape)
-                .background(colors.accentSecondary),
+                .background(dotColor),
         )
         Spacer(Modifier.width(spacing.md))
         // Tocar no corpo abre o compositor em modo edicao — so para eventos
@@ -772,4 +776,14 @@ private fun EventRow(
             )
         }
     }
+}
+
+// Converte "#RRGGBB" (ou "#AARRGGBB") do Google para Color; null se vazio ou
+// malformado, para o chamador cair no accent padrao sem quebrar a renderizacao.
+private fun parseHexColor(hex: String?): Color? {
+    val raw = hex?.trim()?.removePrefix("#") ?: return null
+    if (raw.length != 6 && raw.length != 8) return null
+    val value = raw.toLongOrNull(16) ?: return null
+    val argb = if (raw.length == 6) value or 0xFF000000L else value
+    return Color(argb.toInt())
 }
