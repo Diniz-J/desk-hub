@@ -11,6 +11,7 @@ import com.deskhub.app.data.local.entity.PendingOperationEntity
 import com.deskhub.app.data.repository.FakeEventDao
 import com.deskhub.app.data.repository.FakePendingOperationDao
 import com.deskhub.app.domain.calendar.CalendarConnection
+import com.deskhub.app.domain.model.Calendar
 import com.deskhub.app.domain.model.CalendarEvent
 import com.deskhub.app.domain.model.PendingState
 import com.deskhub.app.domain.model.SyncOperationType
@@ -279,6 +280,36 @@ class CalendarSyncEngineTest {
         assertEquals(listOf<String?>(null), api.listTimeMaxes)
     }
 
+    @Test
+    fun `pull multi-calendario puxa cada selecionado e carimba o calendarId`() = runBlocking {
+        val repo = FakeCalendarRepository(
+            listOf(
+                Calendar(id = "primary", summary = "Primary", accessRole = Calendar.ACCESS_OWNER, selected = true),
+                Calendar(id = "holidays", summary = "Feriados", accessRole = Calendar.ACCESS_READER, selected = true),
+            ),
+        )
+        api.listByCalendar = mapOf(
+            "primary" to EventListResponseDto(
+                items = listOf(remoteDto("gp", "\"ep\"", summary = "Reuniao")),
+                nextSyncToken = "SP",
+            ),
+            "holidays" to EventListResponseDto(
+                items = listOf(remoteDto("gh", "\"eh\"", summary = "Natal")),
+                nextSyncToken = "SH",
+            ),
+        )
+        val engine = CalendarSyncEngine(api, eventDao, pendingDao, authClient, tokenStore, repo)
+
+        val result = engine.sync()
+
+        assertEquals(SyncResult.SUCCESS, result)
+        // Consulta os dois calendarios selecionados, na ordem.
+        assertEquals(listOf("primary", "holidays"), api.listCalendarIds)
+        // Cada evento guarda o calendario de origem.
+        assertEquals("primary", eventDao.rows.values.single { it.externalId == "gp" }.calendarId)
+        assertEquals("holidays", eventDao.rows.values.single { it.externalId == "gh" }.calendarId)
+    }
+
     private fun httpError(code: Int): HttpException =
         HttpException(Response.error<Any>(code, "".toResponseBody("application/json".toMediaType())))
 }
@@ -294,6 +325,10 @@ private class FakeCalendarApi : CalendarApi {
 
     val listTimeMaxes = mutableListOf<String?>()
 
+    // Ordem dos calendarios consultados e respostas por calendario (multi-calendario).
+    val listCalendarIds = mutableListOf<String>()
+    var listByCalendar: Map<String, EventListResponseDto> = emptyMap()
+
     override suspend fun listEvents(
         calendarId: String,
         syncToken: String?,
@@ -306,6 +341,8 @@ private class FakeCalendarApi : CalendarApi {
     ): EventListResponseDto {
         listSyncTokens += syncToken
         listTimeMaxes += timeMax
+        listCalendarIds += calendarId
+        listByCalendar[calendarId]?.let { return it }
         return list(syncToken, pageToken)
     }
 
@@ -352,10 +389,12 @@ private class FakeSyncTokenStore(initial: String? = null) : com.deskhub.app.core
  * CalendarRepository de teste: nenhum calendario conhecido, para o motor cair no
  * primary (comportamento single-calendar que estes testes exercitam).
  */
-private class FakeCalendarRepository : com.deskhub.app.domain.repository.CalendarRepository {
+private class FakeCalendarRepository(
+    private val calendars: List<com.deskhub.app.domain.model.Calendar> = emptyList(),
+) : com.deskhub.app.domain.repository.CalendarRepository {
     override fun observeCalendars(): Flow<List<com.deskhub.app.domain.model.Calendar>> =
-        flowOf(emptyList())
-    override suspend fun all(): List<com.deskhub.app.domain.model.Calendar> = emptyList()
+        flowOf(calendars)
+    override suspend fun all(): List<com.deskhub.app.domain.model.Calendar> = calendars
     override suspend fun setSelected(calendarId: String, selected: Boolean) {}
     override suspend fun refreshFromGoogle(): Boolean = false
 }
