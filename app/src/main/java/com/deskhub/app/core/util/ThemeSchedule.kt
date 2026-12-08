@@ -1,31 +1,68 @@
 package com.deskhub.app.core.util
 
+import com.deskhub.app.core.datastore.ThemeMode
+import com.deskhub.app.core.design.ThemePhase
 import java.time.LocalTime
 
 /**
- * Centralizes the day/night schedule logic so screens and ViewModels do not
- * duplicate the rule. Keeping this standalone leaves room for a future
- * sunset-based schedule or a manual override without churning the UI layer.
+ * Centraliza a regra de qual [ThemePhase] vale para um horario, para telas e
+ * ViewModels nao duplicarem a logica. O dia e dividido em quatro fases por
+ * quatro horarios configuraveis (amanhecer, dia, tarde, noite); deixa espaco
+ * para, mais adiante, derivar esses horarios do nascer/por do sol da localizacao
+ * sem mexer na camada de UI.
  */
 object ThemeSchedule {
+    const val DEFAULT_DAWN_START_HOUR = 6
+    const val DEFAULT_DAY_START_HOUR = 10
+    const val DEFAULT_DUSK_START_HOUR = 14
     const val DEFAULT_NIGHT_START_HOUR = 18
-    const val DEFAULT_DAY_START_HOUR = 6
 
     /**
-     * @param nightStartHour the hour (0-23) at which night theme takes over
-     * @param dayStartHour the hour (0-23) at which day theme resumes
+     * Fase do dia em [now], dados os horarios de inicio de cada fase. Espera a
+     * ordem crescente dawn < day < dusk < night (garantida pela UI). Para uma
+     * configuracao degenerada, cai em [ThemePhase.DAY] como padrao seguro.
      */
-    fun isNight(
+    fun phaseAt(
         now: LocalTime = LocalTime.now(),
-        nightStartHour: Int = DEFAULT_NIGHT_START_HOUR,
+        dawnStartHour: Int = DEFAULT_DAWN_START_HOUR,
         dayStartHour: Int = DEFAULT_DAY_START_HOUR,
-    ): Boolean {
+        duskStartHour: Int = DEFAULT_DUSK_START_HOUR,
+        nightStartHour: Int = DEFAULT_NIGHT_START_HOUR,
+    ): ThemePhase {
+        val ascending = dawnStartHour < dayStartHour &&
+            dayStartHour < duskStartHour &&
+            duskStartHour < nightStartHour
+        if (!ascending) return ThemePhase.DAY
+
         val hour = now.hour
-        return if (nightStartHour > dayStartHour) {
-            hour >= nightStartHour || hour < dayStartHour
-        } else {
-            // Degenerate configuration: assume daytime always.
-            false
+        return when {
+            hour >= nightStartHour || hour < dawnStartHour -> ThemePhase.NIGHT
+            hour < dayStartHour -> ThemePhase.DAWN
+            hour < duskStartHour -> ThemePhase.DAY
+            else -> ThemePhase.DUSK
+        }
+    }
+
+    /**
+     * Aplica o modo escolhido pelo usuario sobre a fase do relogio:
+     * - [ThemeMode.AUTO] segue a fase como esta.
+     * - [ThemeMode.DARK] forca [ThemePhase.NIGHT].
+     * - [ThemeMode.LIGHT] nunca escurece: a noite vira [ThemePhase.DUSK], o tom
+     *   claro mais quente, mantendo o aconchego sem ir para o escuro.
+     */
+    fun resolve(
+        mode: ThemeMode,
+        now: LocalTime = LocalTime.now(),
+        dawnStartHour: Int = DEFAULT_DAWN_START_HOUR,
+        dayStartHour: Int = DEFAULT_DAY_START_HOUR,
+        duskStartHour: Int = DEFAULT_DUSK_START_HOUR,
+        nightStartHour: Int = DEFAULT_NIGHT_START_HOUR,
+    ): ThemePhase {
+        val phase = phaseAt(now, dawnStartHour, dayStartHour, duskStartHour, nightStartHour)
+        return when (mode) {
+            ThemeMode.AUTO -> phase
+            ThemeMode.DARK -> ThemePhase.NIGHT
+            ThemeMode.LIGHT -> if (phase == ThemePhase.NIGHT) ThemePhase.DUSK else phase
         }
     }
 }

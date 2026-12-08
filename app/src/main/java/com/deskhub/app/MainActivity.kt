@@ -21,10 +21,11 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
-import com.deskhub.app.core.datastore.BackgroundStyle
-import com.deskhub.app.core.datastore.ThemeMode
 import com.deskhub.app.core.datastore.UserPreferences
 import com.deskhub.app.core.design.DeskHubTheme
+import com.deskhub.app.core.design.ThemePhase
+import com.deskhub.app.core.design.colorsFor
+import com.deskhub.app.core.design.scheme
 import com.deskhub.app.core.util.ThemeSchedule
 import com.deskhub.app.features.AppScaffold
 import kotlinx.coroutines.delay
@@ -44,12 +45,8 @@ class MainActivity : ComponentActivity() {
 
             KeepScreenOn(enabled = prefs.keepScreenOn)
 
-            val useDarkTheme = rememberResolvedDarkTheme(prefs)
-            DeskHubTheme(
-                useDarkTheme = useDarkTheme,
-                palette = prefs.palette,
-                softLightBackground = prefs.backgroundStyle == BackgroundStyle.SOFT,
-            ) {
+            val phase = rememberResolvedPhase(prefs)
+            DeskHubTheme(colors = prefs.palette.scheme().colorsFor(phase)) {
                 AppScaffold(
                     serviceLocator = serviceLocator,
                     modifier = Modifier
@@ -79,32 +76,37 @@ class MainActivity : ComponentActivity() {
 }
 
 /**
- * Resolves whether the app should render its dark (night) theme right now.
- * Recomputes once a minute so the scheduled transition happens on its own
- * without the user doing anything. A one-minute tick is plenty for a 24h
- * schedule and avoids the per-second recomposition the Home clock wants.
+ * Resolve a fase do dia ([ThemePhase]) que o app deve renderizar agora.
+ * Reavalia uma vez por minuto para a virada de fase acontecer sozinha, sem o
+ * usuario fazer nada. Um tick de um minuto basta para uma agenda de 24h e evita
+ * a recomposicao por segundo que o relogio da Home usa.
  */
 @Composable
-private fun rememberResolvedDarkTheme(prefs: UserPreferences): Boolean {
-    var dark by remember { mutableStateOf(resolveDark(prefs)) }
-    LaunchedEffect(prefs.themeMode, prefs.dayStartHour, prefs.nightStartHour) {
+private fun rememberResolvedPhase(prefs: UserPreferences): ThemePhase {
+    var phase by remember { mutableStateOf(resolvePhase(prefs)) }
+    LaunchedEffect(
+        prefs.themeMode,
+        prefs.dawnStartHour,
+        prefs.dayStartHour,
+        prefs.duskStartHour,
+        prefs.nightStartHour,
+    ) {
         while (true) {
-            dark = resolveDark(prefs)
+            phase = resolvePhase(prefs)
             delay(60_000L)
         }
     }
-    return dark
+    return phase
 }
 
-private fun resolveDark(prefs: UserPreferences): Boolean = when (prefs.themeMode) {
-    ThemeMode.LIGHT -> false
-    ThemeMode.DARK -> true
-    ThemeMode.AUTO -> ThemeSchedule.isNight(
-        now = LocalTime.now(),
-        nightStartHour = prefs.nightStartHour,
-        dayStartHour = prefs.dayStartHour,
-    )
-}
+private fun resolvePhase(prefs: UserPreferences): ThemePhase = ThemeSchedule.resolve(
+    mode = prefs.themeMode,
+    now = LocalTime.now(),
+    dawnStartHour = prefs.dawnStartHour,
+    dayStartHour = prefs.dayStartHour,
+    duskStartHour = prefs.duskStartHour,
+    nightStartHour = prefs.nightStartHour,
+)
 
 /**
  * Honours the [UserPreferences.keepScreenOn] flag. When the dashboard is

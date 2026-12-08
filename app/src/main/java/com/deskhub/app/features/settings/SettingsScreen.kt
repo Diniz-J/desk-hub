@@ -37,14 +37,15 @@ import androidx.compose.runtime.getValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
-import com.deskhub.app.core.datastore.BackgroundStyle
 import com.deskhub.app.core.datastore.ThemeMode
 import com.deskhub.app.core.datastore.UserPreferences
 import com.deskhub.app.core.design.ColorPalette
 import com.deskhub.app.core.design.DeskHubTheme
+import com.deskhub.app.core.design.ThemePhase
 import com.deskhub.app.core.design.scheme
 import com.deskhub.app.di.ServiceLocator
 import com.deskhub.app.domain.calendar.CalendarConnection
@@ -85,7 +86,7 @@ fun SettingsScreen(serviceLocator: ServiceLocator, modifier: Modifier = Modifier
         calendar = calendar,
         onSelectTheme = vm::setThemeMode,
         onSelectPalette = vm::setPalette,
-        onSelectBackground = vm::setBackgroundStyle,
+        onSetPhaseHour = vm::setPhaseStartHour,
         onToggleKeepScreenOn = vm::setKeepScreenOn,
         onLocationQueryChange = vm::onLocationQueryChange,
         onSelectLocation = vm::selectLocation,
@@ -105,7 +106,7 @@ fun SettingsContent(
     calendar: CalendarUiState,
     onSelectTheme: (ThemeMode) -> Unit,
     onSelectPalette: (ColorPalette) -> Unit,
-    onSelectBackground: (BackgroundStyle) -> Unit,
+    onSetPhaseHour: (ThemePhase, Int) -> Unit,
     onToggleKeepScreenOn: (Boolean) -> Unit,
     onLocationQueryChange: (String) -> Unit,
     onSelectLocation: (WeatherLocation) -> Unit,
@@ -133,8 +134,9 @@ fun SettingsContent(
         ThemeOptions(selected = prefs.themeMode, onSelect = onSelectTheme)
         Spacer(Modifier.height(spacing.sm))
         Text(
-            text = "Desk Hub shifts between day and night to suit the time. " +
-                "Day starts at ${prefs.dayStartHour}:00, night at ${prefs.nightStartHour}:00.",
+            text = "On Automatic, Desk Hub follows the time of day: a warm tone at " +
+                "dawn and dusk, a gentle light at midday — never a harsh white — " +
+                "and dark at night.",
             style = typography.bodySmall,
             color = colors.textSecondary,
         )
@@ -153,12 +155,11 @@ fun SettingsContent(
 
         Spacer(Modifier.height(spacing.xl))
 
-        SectionLabel("Background")
-        BackgroundOptions(selected = prefs.backgroundStyle, onSelect = onSelectBackground)
+        SectionLabel("Day times")
+        DayTimesEditor(prefs = prefs, onSetPhaseHour = onSetPhaseHour)
         Spacer(Modifier.height(spacing.sm))
         Text(
-            text = "Pastel softens the light background to a warm dusk tone, " +
-                "easier on the eyes. Night mode is unaffected.",
+            text = "When each part of the day begins. These drive the Automatic theme.",
             style = typography.bodySmall,
             color = colors.textSecondary,
         )
@@ -453,16 +454,95 @@ private fun ThemeOptions(selected: ThemeMode, onSelect: (ThemeMode) -> Unit) {
 }
 
 @Composable
-private fun BackgroundOptions(selected: BackgroundStyle, onSelect: (BackgroundStyle) -> Unit) {
+private fun DayTimesEditor(prefs: UserPreferences, onSetPhaseHour: (ThemePhase, Int) -> Unit) {
     val spacing = DeskHubTheme.spacing
-    val options = listOf(
-        BackgroundStyle.NORMAL to "Normal",
-        BackgroundStyle.SOFT to "Pastel",
-    )
-    Row(horizontalArrangement = Arrangement.spacedBy(spacing.sm)) {
-        options.forEach { (style, label) ->
-            ThemeChip(selected = selected == style, label = label) { onSelect(style) }
-        }
+    // Cada fase so pode se mover entre as vizinhas, mantendo a ordem crescente
+    // dawn < day < dusk < night com ao menos uma hora de folga.
+    Column(verticalArrangement = Arrangement.spacedBy(spacing.xs)) {
+        HourStepper(
+            label = "Dawn",
+            hour = prefs.dawnStartHour,
+            min = 0,
+            max = prefs.dayStartHour - 1,
+            onChange = { onSetPhaseHour(ThemePhase.DAWN, it) },
+        )
+        HourStepper(
+            label = "Day",
+            hour = prefs.dayStartHour,
+            min = prefs.dawnStartHour + 1,
+            max = prefs.duskStartHour - 1,
+            onChange = { onSetPhaseHour(ThemePhase.DAY, it) },
+        )
+        HourStepper(
+            label = "Dusk",
+            hour = prefs.duskStartHour,
+            min = prefs.dayStartHour + 1,
+            max = prefs.nightStartHour - 1,
+            onChange = { onSetPhaseHour(ThemePhase.DUSK, it) },
+        )
+        HourStepper(
+            label = "Night",
+            hour = prefs.nightStartHour,
+            min = prefs.duskStartHour + 1,
+            max = 23,
+            onChange = { onSetPhaseHour(ThemePhase.NIGHT, it) },
+        )
+    }
+}
+
+@Composable
+private fun HourStepper(
+    label: String,
+    hour: Int,
+    min: Int,
+    max: Int,
+    onChange: (Int) -> Unit,
+) {
+    val colors = DeskHubTheme.colors
+    val typography = DeskHubTheme.typography
+    val spacing = DeskHubTheme.spacing
+
+    Row(
+        verticalAlignment = Alignment.CenterVertically,
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(vertical = spacing.xs),
+    ) {
+        Text(
+            text = label,
+            style = typography.body,
+            color = colors.textPrimary,
+            modifier = Modifier.weight(1f),
+        )
+        StepButton(symbol = "−", enabled = hour > min) { onChange(hour - 1) }
+        Text(
+            text = "%02d:00".format(hour),
+            style = typography.body,
+            color = colors.textPrimary,
+            textAlign = TextAlign.Center,
+            modifier = Modifier.width(72.dp),
+        )
+        StepButton(symbol = "+", enabled = hour < max) { onChange(hour + 1) }
+    }
+}
+
+@Composable
+private fun StepButton(symbol: String, enabled: Boolean, onClick: () -> Unit) {
+    val colors = DeskHubTheme.colors
+    val typography = DeskHubTheme.typography
+    Box(
+        contentAlignment = Alignment.Center,
+        modifier = Modifier
+            .size(36.dp)
+            .clip(CircleShape)
+            .background(colors.surface)
+            .clickable(enabled = enabled, onClick = onClick),
+    ) {
+        Text(
+            text = symbol,
+            style = typography.body,
+            color = if (enabled) colors.textPrimary else colors.textMuted,
+        )
     }
 }
 

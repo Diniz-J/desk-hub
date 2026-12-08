@@ -9,7 +9,11 @@ import app.cash.paparazzi.DeviceConfig
 import app.cash.paparazzi.Paparazzi
 import com.deskhub.app.core.datastore.ThemeMode
 import com.deskhub.app.core.datastore.UserPreferences
+import com.deskhub.app.core.design.ColorPalette
 import com.deskhub.app.core.design.DeskHubTheme
+import com.deskhub.app.core.design.ThemePhase
+import com.deskhub.app.core.design.colorsFor
+import com.deskhub.app.core.design.scheme
 import com.deskhub.app.domain.model.CalendarEvent
 import com.deskhub.app.domain.model.Note
 import com.deskhub.app.domain.model.Task
@@ -140,7 +144,7 @@ class ScreenshotTest {
             ),
             onSelectTheme = {},
             onSelectPalette = {},
-            onSelectBackground = {},
+            onSetPhaseHour = { _, _ -> },
             onToggleKeepScreenOn = {},
             onLocationQueryChange = {},
             onSelectLocation = {},
@@ -159,7 +163,7 @@ class ScreenshotTest {
             calendar = CalendarUiState(connection = CalendarConnection.Disconnected),
             onSelectTheme = {},
             onSelectPalette = {},
-            onSelectBackground = {},
+            onSetPhaseHour = { _, _ -> },
             onToggleKeepScreenOn = {},
             onLocationQueryChange = {},
             onSelectLocation = {},
@@ -236,8 +240,15 @@ class ScreenshotTest {
     // --- scaffolding --------------------------------------------------------
 
     private fun snap(dark: Boolean, soft: Boolean = false, content: @Composable () -> Unit) {
+        // Traduz os cenarios antigos (dia/noite/pastel) para as fases: pastel vira
+        // DUSK (tom claro mais quente), noite vira NIGHT, o resto DAY.
+        val phase = when {
+            dark -> ThemePhase.NIGHT
+            soft -> ThemePhase.DUSK
+            else -> ThemePhase.DAY
+        }
         paparazzi.snapshot {
-            DeskHubTheme(useDarkTheme = dark, softLightBackground = soft) {
+            DeskHubTheme(colors = ColorPalette.DEFAULT.scheme().colorsFor(phase)) {
                 Box(
                     modifier = Modifier
                         .fillMaxSize()

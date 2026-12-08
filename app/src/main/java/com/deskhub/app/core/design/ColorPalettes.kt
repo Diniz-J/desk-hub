@@ -42,12 +42,11 @@ data class PaletteScheme(val light: DeskHubColors, val dark: DeskHubColors)
  * Variante pastel/crepuscular do esquema claro: mistura os quatro tokens de
  * fundo com um ambar de fim de tarde, tirando o branco liso que cansa a vista.
  * Textos e accent ficam intactos, preservando a identidade da paleta e o
- * contraste. Usada so no modo claro, quando
- * [com.deskhub.app.core.datastore.BackgroundStyle.SOFT] esta ativo.
+ * contraste. [amount] controla a intensidade do ambar, que varia por fase do
+ * dia (ver [ThemePhase]): forte nas pontas, sutil no pico.
  */
-internal fun DeskHubColors.toSoftLight(): DeskHubColors {
+internal fun DeskHubColors.toSoftLight(amount: Float = 0.30f): DeskHubColors {
     val dusk = Color(0xFFE7C79C) // ambar quente, tom de crepusculo
-    val amount = 0.30f
     return copy(
         background = lerp(background, dusk, amount),
         surface = lerp(surface, dusk, amount),

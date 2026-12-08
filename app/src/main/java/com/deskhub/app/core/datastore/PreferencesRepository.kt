@@ -10,6 +10,7 @@ import androidx.datastore.preferences.core.longPreferencesKey
 import androidx.datastore.preferences.core.stringPreferencesKey
 import androidx.datastore.preferences.preferencesDataStore
 import com.deskhub.app.core.design.ColorPalette
+import com.deskhub.app.core.design.ThemePhase
 import com.deskhub.app.core.util.ThemeSchedule
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.first
@@ -17,23 +18,12 @@ import kotlinx.coroutines.flow.map
 
 enum class ThemeMode { AUTO, LIGHT, DARK }
 
-/** Tom do fundo base. SOFT troca o branco liso por um pastel quente (so no modo claro). */
-enum class BackgroundStyle {
-    NORMAL,
-    SOFT,
-    ;
-
-    companion object {
-        fun fromName(name: String?): BackgroundStyle =
-            name?.let { runCatching { valueOf(it) }.getOrNull() } ?: NORMAL
-    }
-}
-
 data class UserPreferences(
     val themeMode: ThemeMode = ThemeMode.AUTO,
     val palette: ColorPalette = ColorPalette.DEFAULT,
-    val backgroundStyle: BackgroundStyle = BackgroundStyle.NORMAL,
+    val dawnStartHour: Int = ThemeSchedule.DEFAULT_DAWN_START_HOUR,
     val dayStartHour: Int = ThemeSchedule.DEFAULT_DAY_START_HOUR,
+    val duskStartHour: Int = ThemeSchedule.DEFAULT_DUSK_START_HOUR,
     val nightStartHour: Int = ThemeSchedule.DEFAULT_NIGHT_START_HOUR,
     val keepScreenOn: Boolean = true,
 )
@@ -46,8 +36,9 @@ class PreferencesRepository(private val context: Context) : SyncTokenStore {
         UserPreferences(
             themeMode = prefs[Keys.THEME]?.let { runCatching { ThemeMode.valueOf(it) }.getOrNull() } ?: ThemeMode.AUTO,
             palette = ColorPalette.fromName(prefs[Keys.PALETTE]),
-            backgroundStyle = BackgroundStyle.fromName(prefs[Keys.BACKGROUND_STYLE]),
+            dawnStartHour = prefs[Keys.DAWN_START_HOUR] ?: ThemeSchedule.DEFAULT_DAWN_START_HOUR,
             dayStartHour = prefs[Keys.DAY_START_HOUR] ?: ThemeSchedule.DEFAULT_DAY_START_HOUR,
+            duskStartHour = prefs[Keys.DUSK_START_HOUR] ?: ThemeSchedule.DEFAULT_DUSK_START_HOUR,
             nightStartHour = prefs[Keys.NIGHT_START_HOUR] ?: ThemeSchedule.DEFAULT_NIGHT_START_HOUR,
             keepScreenOn = prefs[Keys.KEEP_SCREEN_ON] ?: true,
         )
@@ -61,20 +52,20 @@ class PreferencesRepository(private val context: Context) : SyncTokenStore {
         context.dataStore.edit { it[Keys.PALETTE] = palette.name }
     }
 
-    suspend fun setBackgroundStyle(style: BackgroundStyle) {
-        context.dataStore.edit { it[Keys.BACKGROUND_STYLE] = style.name }
-    }
-
     suspend fun setKeepScreenOn(enabled: Boolean) {
         context.dataStore.edit { it[Keys.KEEP_SCREEN_ON] = enabled }
     }
 
-    suspend fun setDayStartHour(hour: Int) {
-        context.dataStore.edit { it[Keys.DAY_START_HOUR] = hour.coerceIn(0, 23) }
-    }
-
-    suspend fun setNightStartHour(hour: Int) {
-        context.dataStore.edit { it[Keys.NIGHT_START_HOUR] = hour.coerceIn(0, 23) }
+    /** Grava o horario de inicio de uma fase do dia. A ordem crescente entre as
+     * fases e responsabilidade da UI; aqui so limitamos a 0..23. */
+    suspend fun setPhaseStartHour(phase: ThemePhase, hour: Int) {
+        val key = when (phase) {
+            ThemePhase.DAWN -> Keys.DAWN_START_HOUR
+            ThemePhase.DAY -> Keys.DAY_START_HOUR
+            ThemePhase.DUSK -> Keys.DUSK_START_HOUR
+            ThemePhase.NIGHT -> Keys.NIGHT_START_HOUR
+        }
+        context.dataStore.edit { it[key] = hour.coerceIn(0, 23) }
     }
 
     // --- Sincronizacao incremental do Google Calendar ---
@@ -106,8 +97,9 @@ class PreferencesRepository(private val context: Context) : SyncTokenStore {
     private object Keys {
         val THEME = stringPreferencesKey("theme_mode")
         val PALETTE = stringPreferencesKey("color_palette")
-        val BACKGROUND_STYLE = stringPreferencesKey("background_style")
+        val DAWN_START_HOUR = intPreferencesKey("dawn_start_hour")
         val DAY_START_HOUR = intPreferencesKey("day_start_hour")
+        val DUSK_START_HOUR = intPreferencesKey("dusk_start_hour")
         val NIGHT_START_HOUR = intPreferencesKey("night_start_hour")
         val KEEP_SCREEN_ON = booleanPreferencesKey("keep_screen_on")
         val GOOGLE_SYNC_TOKEN = stringPreferencesKey("google_calendar_sync_token")
