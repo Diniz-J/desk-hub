@@ -178,7 +178,8 @@ private fun CurrentDto.toDomain(): CurrentWeather = CurrentWeather(
     precipitation = precipitation,
     windSpeed = windSpeed,
     isDay = isDay == 1,
-    condition = WeatherMapper.conditionFor(weatherCode),
+    // Usa a precipitacao medida para nao mostrar garoa num dia seco (ver mapper).
+    condition = WeatherMapper.currentConditionFor(weatherCode, precipitation),
 )
 
 private fun HourlyDto.toDomain(): List<HourlyForecast> =

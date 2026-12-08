@@ -24,4 +24,25 @@ object WeatherMapper {
         96, 99 -> WeatherCondition.THUNDERSTORM_HAIL
         else -> WeatherCondition.UNKNOWN
     }
+
+    /**
+     * Condicao do clima ATUAL, levando a precipitacao medida em conta. O
+     * best_match do Open-Meteo marca garoa (51/53/55) em dia seco com frequencia:
+     * o codigo diz garoa, mas nao cai nada (ex.: 0.1 mm sob sol forte). Quando a
+     * precipitacao medida e ~zero, rebaixa a garoa para parcialmente nublado, em
+     * vez de pingar um icone de chuva num dia de sol. So o atual usa isto, onde a
+     * precipitacao real existe; o forecast horario/diario mantem o codigo cru.
+     * Nunca mexe em chuva de verdade (61+), pancadas nem trovoada.
+     */
+    fun currentConditionFor(wmoCode: Int, precipitationMm: Double): WeatherCondition {
+        val condition = conditionFor(wmoCode)
+        return if (condition == WeatherCondition.DRIZZLE && precipitationMm < DRY_PRECIPITATION_MM) {
+            WeatherCondition.PARTLY_CLOUDY
+        } else {
+            condition
+        }
+    }
+
+    // Abaixo disto a "garoa" do codigo e tratada como dia seco (traco de chuva).
+    private const val DRY_PRECIPITATION_MM = 0.2
 }
