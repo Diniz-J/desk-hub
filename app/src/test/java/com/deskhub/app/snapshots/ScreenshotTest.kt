@@ -262,6 +262,13 @@ class ScreenshotTest {
                 startAt = eventStart,
                 endAt = eventStart.plusSeconds(3600),
             ),
+            nextTask = Task(
+                id = 1,
+                title = "Finish Desk Hub readme",
+                dueDate = now.plusHours(2).toInstant(),
+                createdAt = now.toInstant(),
+                updatedAt = now.toInstant(),
+            ),
             pendingTaskCount = 3,
         )
     }
