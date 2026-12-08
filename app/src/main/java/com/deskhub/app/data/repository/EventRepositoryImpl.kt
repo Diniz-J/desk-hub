@@ -68,6 +68,38 @@ class EventRepositoryImpl(
         return eventId
     }
 
+    override suspend fun createSeries(events: List<CalendarEvent>) {
+        if (events.isEmpty()) return
+        transaction {
+            val now = Instant.now()
+            for (event in events) {
+                // Toda ocorrencia nasce local e PENDING_CREATE: sobe ao Google como
+                // evento avulso pelo mesmo caminho dos eventos simples.
+                val stored = event.copy(syncState = SyncState.PENDING_CREATE, updatedAt = now)
+                val id = eventDao.upsert(EventEntity.fromDomain(stored))
+                enqueue(id, SyncOperationType.CREATE, null, null)
+            }
+        }
+        syncScheduler.requestSync()
+    }
+
+    override suspend fun deleteSeries(seriesId: String) {
+        transaction {
+            for (row in eventDao.getBySeriesId(seriesId)) {
+                val existingOp = pendingOperationDao.getByEventId(row.id)
+                val neverSynced = row.externalId == null || existingOp?.type == SyncOperationType.CREATE.name
+                if (neverSynced) {
+                    pendingOperationDao.deleteByEventId(row.id)
+                    eventDao.hardDelete(row.id)
+                } else {
+                    eventDao.markSyncState(row.id, SyncState.PENDING_DELETE.name)
+                    enqueue(row.id, SyncOperationType.DELETE, row.externalId, existingOp)
+                }
+            }
+        }
+        syncScheduler.requestSync()
+    }
+
     override suspend fun delete(id: Long) {
         transaction {
             val event = eventDao.getById(id) ?: return@transaction

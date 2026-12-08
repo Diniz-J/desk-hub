@@ -58,3 +58,17 @@ val MIGRATION_2_3 = object : Migration(2, 3) {
         )
     }
 }
+
+/**
+ * v3 -> v4: eventos recorrentes criados no app. Acrescenta a "events" a coluna
+ * "seriesId", que agrupa as ocorrencias materializadas de uma mesma serie (null
+ * nos eventos avulsos ja existentes). O indice espelha o gerado pela entidade
+ * (index_events_seriesId) para o Room validar o schema na abertura. Migracao
+ * nao destrutiva: nenhuma linha existente muda de valor.
+ */
+val MIGRATION_3_4 = object : Migration(3, 4) {
+    override fun migrate(db: SupportSQLiteDatabase) {
+        db.execSQL("ALTER TABLE events ADD COLUMN seriesId TEXT")
+        db.execSQL("CREATE INDEX IF NOT EXISTS index_events_seriesId ON events(seriesId)")
+    }
+}

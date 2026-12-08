@@ -13,6 +13,7 @@ import java.time.Instant
         Index("startAt"),
         Index(value = ["source", "externalId"], unique = true),
         Index("syncState"),
+        Index("seriesId"),
     ],
 )
 data class EventEntity(
@@ -32,6 +33,7 @@ data class EventEntity(
     val syncState: String,
     val updatedAt: Long,
     val lastSyncedAt: Long?,
+    val seriesId: String? = null,
 ) {
     fun toDomain(): CalendarEvent = CalendarEvent(
         id = id,
@@ -48,6 +50,7 @@ data class EventEntity(
         syncState = runCatching { SyncState.valueOf(syncState) }.getOrDefault(SyncState.SYNCED),
         updatedAt = Instant.ofEpochMilli(updatedAt),
         lastSyncedAt = lastSyncedAt?.let(Instant::ofEpochMilli),
+        seriesId = seriesId,
     )
 
     companion object {
@@ -66,6 +69,7 @@ data class EventEntity(
             syncState = event.syncState.name,
             updatedAt = event.updatedAt.toEpochMilli(),
             lastSyncedAt = event.lastSyncedAt?.toEpochMilli(),
+            seriesId = event.seriesId,
         )
     }
 }

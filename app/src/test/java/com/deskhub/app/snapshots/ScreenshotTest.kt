@@ -12,9 +12,11 @@ import com.deskhub.app.core.datastore.UserPreferences
 import com.deskhub.app.core.design.DeskHubTheme
 import com.deskhub.app.domain.model.CalendarEvent
 import com.deskhub.app.domain.model.Note
+import com.deskhub.app.domain.model.RecurrenceFrequency
 import com.deskhub.app.domain.model.Task
 import com.deskhub.app.features.agenda.AgendaContent
 import com.deskhub.app.features.agenda.AgendaUiState
+import com.deskhub.app.features.agenda.Composing
 import com.deskhub.app.features.home.HomeContent
 import com.deskhub.app.features.home.HomeUiState
 import com.deskhub.app.features.notes.NotesContent
@@ -33,9 +35,11 @@ import com.deskhub.app.domain.weather.WeatherCondition
 import com.deskhub.app.domain.weather.WeatherLocation
 import org.junit.Rule
 import org.junit.Test
+import java.time.DayOfWeek
 import java.time.Instant
 import java.time.LocalDate
 import java.time.LocalDateTime
+import java.time.LocalTime
 import java.time.ZoneId
 import java.time.ZonedDateTime
 
@@ -82,6 +86,7 @@ class ScreenshotTest {
             onToggleTask = {},
             onDeleteTask = {},
             onDeleteEvent = {},
+            onDeleteEventSeries = {},
         )
     }
 
@@ -97,6 +102,34 @@ class ScreenshotTest {
             onToggleTask = {},
             onDeleteTask = {},
             onDeleteEvent = {},
+            onDeleteEventSeries = {},
+        )
+    }
+
+    @Test fun agendaRecurring() = snap(dark = false) {
+        AgendaContent(
+            state = sampleAgendaState().copy(
+                composing = Composing.NewEvent(
+                    title = "Gym",
+                    startDate = LocalDate.of(2026, 12, 7), // segunda
+                    startTime = LocalTime.of(7, 0),
+                    endDate = LocalDate.of(2026, 12, 7),
+                    endTime = LocalTime.of(8, 0),
+                    frequency = RecurrenceFrequency.WEEKLY,
+                    recurrenceWeekdays = setOf(DayOfWeek.MONDAY, DayOfWeek.WEDNESDAY, DayOfWeek.FRIDAY),
+                    recurrenceUntil = LocalDate.of(2027, 3, 7),
+                ),
+            ),
+            onUpdateComposing = {},
+            onSaveComposing = {},
+            onCancelComposing = {},
+            onStartNewEvent = {},
+            onStartNewTask = {},
+            onStartEditEvent = {},
+            onToggleTask = {},
+            onDeleteTask = {},
+            onDeleteEvent = {},
+            onDeleteEventSeries = {},
         )
     }
 
@@ -276,6 +309,7 @@ class ScreenshotTest {
                     startAt = now.plusSeconds(2 * 3600),
                     endAt = now.plusSeconds(3 * 3600),
                     location = "Desk",
+                    seriesId = "series-weekly-review",
                 ),
                 CalendarEvent(
                     id = 2,

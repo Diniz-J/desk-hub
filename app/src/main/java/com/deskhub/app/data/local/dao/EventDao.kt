@@ -37,6 +37,11 @@ interface EventDao {
     @Query("SELECT * FROM events WHERE externalId = :externalId LIMIT 1")
     suspend fun getByExternalId(externalId: String): EventEntity?
 
+    // Todas as ocorrencias materializadas de uma serie, para excluir a serie
+    // inteira de uma vez.
+    @Query("SELECT * FROM events WHERE seriesId = :seriesId")
+    suspend fun getBySeriesId(seriesId: String): List<EventEntity>
+
     @Upsert
     suspend fun upsert(event: EventEntity): Long
 
@@ -50,8 +55,11 @@ interface EventDao {
     // [from, to) (comecam em/depois de :to, ou terminaram antes de :from). Nao
     // toca em alteracoes locais pendentes, conflitos nem eventos criados
     // localmente ainda nao sincronizados — esses so saem pelos fluxos proprios.
+    // Ocorrencias de uma serie (seriesId != null) tambem sao preservadas: senao
+    // as de fora da janela seriam podadas e voltariam no re-pull sem o seriesId,
+    // quebrando o "excluir a serie inteira".
     @Query(
-        "DELETE FROM events WHERE syncState = 'SYNCED' " +
+        "DELETE FROM events WHERE syncState = 'SYNCED' AND seriesId IS NULL " +
             "AND (startAt >= :to OR endAt < :from)",
     )
     suspend fun purgeSyncedOutsideWindow(from: Long, to: Long)

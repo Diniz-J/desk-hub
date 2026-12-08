@@ -1,6 +1,7 @@
 package com.deskhub.app.features.agenda
 
 import com.deskhub.app.domain.model.CalendarEvent
+import com.deskhub.app.domain.model.RecurrenceFrequency
 import com.deskhub.app.domain.model.Task
 import com.deskhub.app.domain.repository.EventRepository
 import com.deskhub.app.domain.repository.TaskRepository
@@ -20,6 +21,7 @@ import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Test
+import java.time.DayOfWeek
 import java.time.LocalDate
 import java.time.LocalTime
 import java.time.ZoneId
@@ -163,16 +165,55 @@ class AgendaViewModelTest {
         assertEquals(expectedStart, saved.startAt)
         assertEquals(expectedStart.plusSeconds(60 * 60), saved.endAt)
     }
+
+    @Test
+    fun `evento semanal materializa uma ocorrencia por dia selecionado com mesmo seriesId`() = runTest(dispatcher) {
+        val repo = FakeEventRepository()
+        val vm = AgendaViewModel(FakeTaskRepository(), repo)
+        vm.startNewEvent()
+        val monday = LocalDate.of(2026, 12, 7)
+        vm.updateComposing {
+            (it as Composing.NewEvent).copy(
+                title = "Gym",
+                allDay = false,
+                startDate = monday,
+                startTime = LocalTime.of(7, 0),
+                endDate = monday,
+                endTime = LocalTime.of(8, 0),
+                frequency = RecurrenceFrequency.WEEKLY,
+                recurrenceWeekdays = setOf(DayOfWeek.MONDAY, DayOfWeek.WEDNESDAY, DayOfWeek.FRIDAY),
+                recurrenceUntil = LocalDate.of(2026, 12, 18),
+            )
+        }
+        vm.saveComposing()
+        runCurrent()
+
+        val series = repo.savedSeries!!
+        // seg 7, qua 9, sex 11, seg 14, qua 16, sex 18 = 6 ocorrencias.
+        assertEquals(6, series.size)
+        // Todas na mesma serie (um unico seriesId, nao nulo).
+        assertEquals(1, series.mapNotNull { it.seriesId }.toSet().size)
+        assertEquals(6, series.count { it.seriesId != null })
+        // Preserva a hora e a duracao (1h) da ancora.
+        val firstStart = monday.atTime(LocalTime.of(7, 0)).atZone(zone).toInstant()
+        assertEquals(firstStart, series.first().startAt)
+        assertTrue(series.all { it.endAt.epochSecond - it.startAt.epochSecond == 3600L })
+        // Nada passou pelo caminho de evento avulso.
+        assertNull(repo.saved)
+    }
 }
 
 /** EventRepository de teste: guarda o ultimo evento salvo; o resto e no-op. */
 private class FakeEventRepository : EventRepository {
     var saved: CalendarEvent? = null
+    var savedSeries: List<CalendarEvent>? = null
     override fun observeAll(): Flow<List<CalendarEvent>> = flowOf(emptyList())
     override fun observeUpcoming(from: java.time.Instant): Flow<List<CalendarEvent>> = flowOf(emptyList())
     override fun observeInRange(from: java.time.Instant, to: java.time.Instant): Flow<List<CalendarEvent>> = flowOf(emptyList())
     override suspend fun upsert(event: CalendarEvent): Long { saved = event; return 1 }
     override suspend fun delete(id: Long) {}
+    override suspend fun createSeries(events: List<CalendarEvent>) { savedSeries = events }
+    override suspend fun deleteSeries(seriesId: String) {}
     override fun observePendingCount(): Flow<Int> = flowOf(0)
     override fun observeConflictCount(): Flow<Int> = flowOf(0)
     override fun observeConflicts(): Flow<List<CalendarEvent>> = flowOf(emptyList())

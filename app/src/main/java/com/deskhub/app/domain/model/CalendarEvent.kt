@@ -40,6 +40,9 @@ data class CalendarEvent(
     val syncState: SyncState = SyncState.PENDING_CREATE,
     val updatedAt: Instant = Instant.now(),
     val lastSyncedAt: Instant? = null,
+    // Agrupa as ocorrencias materializadas de um evento recorrente (null = evento
+    // avulso). So existe localmente; nao viaja para o Google.
+    val seriesId: String? = null,
 ) {
     companion object {
         const val SOURCE_LOCAL = "local"
