@@ -8,6 +8,7 @@ import com.deskhub.app.domain.model.CalendarEvent
 import com.deskhub.app.domain.model.RecurrenceFrequency
 import com.deskhub.app.domain.model.RecurrenceRule
 import com.deskhub.app.domain.model.Task
+import com.deskhub.app.domain.repository.CalendarRepository
 import com.deskhub.app.domain.repository.EventRepository
 import com.deskhub.app.domain.repository.TaskRepository
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -28,7 +29,14 @@ data class AgendaUiState(
     val tasks: List<Task> = emptyList(),
     val events: List<CalendarEvent> = emptyList(),
     val composing: Composing? = null,
-)
+    // Calendarios somente leitura (feriados, assinados): seus eventos aparecem,
+    // mas nao podem ser editados nem excluidos.
+    val readOnlyCalendarIds: Set<String> = emptySet(),
+) {
+    /** Um evento e editavel a menos que venha de um calendario somente leitura. */
+    fun isEditable(event: CalendarEvent): Boolean =
+        event.calendarId == null || event.calendarId !in readOnlyCalendarIds
+}
 
 sealed interface Composing {
     data class NewTask(
@@ -59,6 +67,7 @@ sealed interface Composing {
 class AgendaViewModel(
     private val taskRepository: TaskRepository,
     private val eventRepository: EventRepository,
+    private val calendarRepository: CalendarRepository,
 ) : ViewModel() {
 
     private val composing = MutableStateFlow<Composing?>(null)
@@ -74,7 +83,11 @@ class AgendaViewModel(
         taskRepository.observeAll(),
         eventRepository.observeInRange(windowFrom, windowTo),
         composing,
-    ) { tasks, events, c -> AgendaUiState(tasks, events, c) }
+        calendarRepository.observeCalendars(),
+    ) { tasks, events, c, calendars ->
+        val readOnlyIds = calendars.filterNot { it.writable }.map { it.id }.toSet()
+        AgendaUiState(tasks, events, c, readOnlyIds)
+    }
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000L), AgendaUiState())
 
     fun startNewTask() { composing.value = Composing.NewTask() }
@@ -224,10 +237,11 @@ class AgendaViewModel(
     class Factory(
         private val taskRepository: TaskRepository,
         private val eventRepository: EventRepository,
+        private val calendarRepository: CalendarRepository,
     ) : ViewModelProvider.Factory {
         @Suppress("UNCHECKED_CAST")
         override fun <T : ViewModel> create(modelClass: Class<T>): T =
-            AgendaViewModel(taskRepository, eventRepository) as T
+            AgendaViewModel(taskRepository, eventRepository, calendarRepository) as T
     }
 
     private companion object {

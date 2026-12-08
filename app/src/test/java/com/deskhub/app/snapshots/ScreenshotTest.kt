@@ -14,6 +14,7 @@ import com.deskhub.app.core.design.DeskHubTheme
 import com.deskhub.app.core.design.ThemePhase
 import com.deskhub.app.core.design.colorsFor
 import com.deskhub.app.core.design.scheme
+import com.deskhub.app.domain.model.Calendar
 import com.deskhub.app.domain.model.CalendarEvent
 import com.deskhub.app.domain.model.Note
 import com.deskhub.app.domain.model.RecurrenceFrequency
@@ -186,6 +187,21 @@ class ScreenshotTest {
             onSyncNow = {},
             onKeepLocal = {},
             onKeepGoogle = {},
+            calendars = listOf(
+                Calendar(
+                    id = "primary",
+                    summary = "Rodrigo",
+                    accessRole = Calendar.ACCESS_OWNER,
+                    selected = true,
+                ),
+                Calendar(
+                    id = "holidays",
+                    summary = "Feriados no Brasil",
+                    accessRole = Calendar.ACCESS_READER,
+                    selected = true,
+                ),
+            ),
+            onToggleCalendar = { _, _ -> },
         )
     }
 
@@ -205,6 +221,8 @@ class ScreenshotTest {
             onSyncNow = {},
             onKeepLocal = {},
             onKeepGoogle = {},
+            calendars = emptyList(),
+            onToggleCalendar = { _, _ -> },
         )
     }
 

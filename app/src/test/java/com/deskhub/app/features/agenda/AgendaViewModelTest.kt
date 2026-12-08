@@ -2,7 +2,9 @@ package com.deskhub.app.features.agenda
 
 import com.deskhub.app.domain.model.CalendarEvent
 import com.deskhub.app.domain.model.RecurrenceFrequency
+import com.deskhub.app.domain.model.Calendar
 import com.deskhub.app.domain.model.Task
+import com.deskhub.app.domain.repository.CalendarRepository
 import com.deskhub.app.domain.repository.EventRepository
 import com.deskhub.app.domain.repository.TaskRepository
 import kotlinx.coroutines.Dispatchers
@@ -42,7 +44,7 @@ class AgendaViewModelTest {
     @Test
     fun `task com prazo grava dueDate no inicio do dia e sem prazo grava null`() = runTest(dispatcher) {
         val tasks = FakeTaskRepository()
-        val vm = AgendaViewModel(tasks, FakeEventRepository())
+        val vm = AgendaViewModel(tasks, FakeEventRepository(), FakeCalendarRepository())
 
         // Com prazo.
         vm.startNewTask()
@@ -63,7 +65,7 @@ class AgendaViewModelTest {
     @Test
     fun `evento com horario monta startAt e endAt a partir dos campos`() = runTest(dispatcher) {
         val repo = FakeEventRepository()
-        val vm = AgendaViewModel(FakeTaskRepository(), repo)
+        val vm = AgendaViewModel(FakeTaskRepository(), repo, FakeCalendarRepository())
         vm.startNewEvent()
         val date = LocalDate.of(2026, 12, 20)
         vm.updateComposing {
@@ -89,7 +91,7 @@ class AgendaViewModelTest {
     @Test
     fun `evento dia inteiro usa inicio do dia e fim exclusivo`() = runTest(dispatcher) {
         val repo = FakeEventRepository()
-        val vm = AgendaViewModel(FakeTaskRepository(), repo)
+        val vm = AgendaViewModel(FakeTaskRepository(), repo, FakeCalendarRepository())
         vm.startNewEvent()
         val date = LocalDate.of(2026, 12, 20)
         vm.updateComposing {
@@ -108,7 +110,7 @@ class AgendaViewModelTest {
     @Test
     fun `editar evento preserva id externalId e source e aplica as mudancas`() = runTest(dispatcher) {
         val repo = FakeEventRepository()
-        val vm = AgendaViewModel(FakeTaskRepository(), repo)
+        val vm = AgendaViewModel(FakeTaskRepository(), repo, FakeCalendarRepository())
         val date = LocalDate.of(2026, 12, 20)
         val original = CalendarEvent(
             id = 7,
@@ -144,7 +146,7 @@ class AgendaViewModelTest {
     @Test
     fun `fim anterior ao inicio vira bloco de uma hora`() = runTest(dispatcher) {
         val repo = FakeEventRepository()
-        val vm = AgendaViewModel(FakeTaskRepository(), repo)
+        val vm = AgendaViewModel(FakeTaskRepository(), repo, FakeCalendarRepository())
         vm.startNewEvent()
         val date = LocalDate.of(2026, 12, 20)
         vm.updateComposing {
@@ -169,7 +171,7 @@ class AgendaViewModelTest {
     @Test
     fun `evento semanal materializa uma ocorrencia por dia selecionado com mesmo seriesId`() = runTest(dispatcher) {
         val repo = FakeEventRepository()
-        val vm = AgendaViewModel(FakeTaskRepository(), repo)
+        val vm = AgendaViewModel(FakeTaskRepository(), repo, FakeCalendarRepository())
         vm.startNewEvent()
         val monday = LocalDate.of(2026, 12, 7)
         vm.updateComposing {
@@ -204,6 +206,15 @@ class AgendaViewModelTest {
 }
 
 /** EventRepository de teste: guarda o ultimo evento salvo; o resto e no-op. */
+private class FakeCalendarRepository(
+    private val calendars: List<Calendar> = emptyList(),
+) : CalendarRepository {
+    override fun observeCalendars(): Flow<List<Calendar>> = flowOf(calendars)
+    override suspend fun all(): List<Calendar> = calendars
+    override suspend fun setSelected(calendarId: String, selected: Boolean) {}
+    override suspend fun refreshFromGoogle(): Boolean = false
+}
+
 private class FakeEventRepository : EventRepository {
     var saved: CalendarEvent? = null
     var savedSeries: List<CalendarEvent>? = null
