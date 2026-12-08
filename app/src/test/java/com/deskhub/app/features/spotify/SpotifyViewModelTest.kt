@@ -110,6 +110,96 @@ class SpotifyViewModelTest {
     }
 
     @Test
+    fun `sem mudanca na faixa ou status nao reconsulta fila e dispositivos`() =
+        runTest(dispatcher) {
+            val repo = FakeSpotifyRepository(playback = Result.success(playing()))
+            val vm = SpotifyViewModel(repo)
+            val job = launch(UnconfinedTestDispatcher(testScheduler)) { vm.state.collect {} }
+            advanceTimeBy(100)
+            runCurrent()
+            val devicesBefore = repo.deviceReads
+            val queueBefore = repo.queueReads
+            val playbackBefore = repo.playbackReads
+
+            // Dois polls completos sem mudanca na faixa nem no play/pause
+            // (POLL_MS = 5_000L).
+            advanceTimeBy(10_100)
+            runCurrent()
+
+            assertEquals("playback deve seguir sendo consultado",
+                playbackBefore + 2, repo.playbackReads)
+            assertEquals("fila nao deve ser reconsultada",
+                queueBefore, repo.queueReads)
+            assertEquals("dispositivos nao devem ser reconsultados",
+                devicesBefore, repo.deviceReads)
+
+            job.cancel()
+        }
+
+    @Test
+    fun `troca de faixa reconsulta fila e dispositivos`() = runTest(dispatcher) {
+        val repo = FakeSpotifyRepository(playback = Result.success(playing(trackId = "t1")))
+        val vm = SpotifyViewModel(repo)
+        val job = launch(UnconfinedTestDispatcher(testScheduler)) { vm.state.collect {} }
+        advanceTimeBy(100)
+        runCurrent()
+        val devicesBefore = repo.deviceReads
+        val queueBefore = repo.queueReads
+
+        // Spotify avanca a fila: faixa nova no proximo poll (POLL_MS = 5_000L).
+        repo.playback = Result.success(playing(trackId = "t2"))
+        advanceTimeBy(5_100)
+        runCurrent()
+
+        assertEquals(queueBefore + 1, repo.queueReads)
+        assertEquals(devicesBefore + 1, repo.deviceReads)
+
+        job.cancel()
+    }
+
+    @Test
+    fun `alternar play e pause reconsulta fila e dispositivos`() = runTest(dispatcher) {
+        val repo = FakeSpotifyRepository(playback = Result.success(playing()))
+        val vm = SpotifyViewModel(repo)
+        val job = launch(UnconfinedTestDispatcher(testScheduler)) { vm.state.collect {} }
+        advanceTimeBy(100)
+        runCurrent()
+        val devicesBefore = repo.deviceReads
+        val queueBefore = repo.queueReads
+
+        repo.playback = Result.success(playing(status = PlaybackStatus.Paused))
+        advanceTimeBy(5_100)
+        runCurrent()
+
+        assertEquals(queueBefore + 1, repo.queueReads)
+        assertEquals(devicesBefore + 1, repo.deviceReads)
+
+        job.cancel()
+    }
+
+    @Test
+    fun `heartbeat reconsulta fila e dispositivos mesmo sem mudanca`() = runTest(dispatcher) {
+        val repo = FakeSpotifyRepository(playback = Result.success(playing()))
+        val vm = SpotifyViewModel(repo)
+        val job = launch(UnconfinedTestDispatcher(testScheduler)) { vm.state.collect {} }
+        advanceTimeBy(100)
+        runCurrent()
+        val devicesBefore = repo.deviceReads
+        val queueBefore = repo.queueReads
+
+        // Avanca ate completar o periodo do heartbeat (HEARTBEAT_POLLS = 12
+        // polls sem mudanca, POLL_MS = 5_000L) para forcar o refetch de
+        // contexto: 12 * 5_000 = 60_000.
+        advanceTimeBy(60_100)
+        runCurrent()
+
+        assertEquals(queueBefore + 1, repo.queueReads)
+        assertEquals(devicesBefore + 1, repo.deviceReads)
+
+        job.cancel()
+    }
+
+    @Test
     fun `recusa no navegador aparece na aba`() = runTest(dispatcher) {
         // O OAuth termina numa Activity sem tela: antes, uma recusa deixava a
         // aba igual ao estado inicial, sem explicar nada.
@@ -127,16 +217,19 @@ class SpotifyViewModelTest {
     private fun active(vm: SpotifyViewModel): SpotifyUiState.Active =
         vm.state.value as SpotifyUiState.Active
 
-    private fun playing() = PlaybackState(
+    private fun playing(
+        trackId: String = "t1",
+        status: PlaybackStatus = PlaybackStatus.Playing,
+    ) = PlaybackState(
         track = TrackInfo(
-            id = "t1",
+            id = trackId,
             title = "Blinding Lights",
             artists = "The Weeknd",
             album = "After Hours",
             albumArtUrl = null,
             durationMs = 200_000,
         ),
-        status = PlaybackStatus.Playing,
+        status = status,
         progressMs = 1_000,
         device = PlaybackDevice("d1", "PC", "Computer", 50, isActive = true, isRestricted = false),
     )
@@ -158,6 +251,10 @@ private class FakeSpotifyRepository(
 
     var playbackReads = 0
         private set
+    var deviceReads = 0
+        private set
+    var queueReads = 0
+        private set
 
     override suspend fun createAuthorizationUrl(): String = "https://accounts.spotify.com/authorize"
     override suspend fun completeAuthorization(callbackUri: String): Result<Unit> = Result.success(Unit)
@@ -168,8 +265,15 @@ private class FakeSpotifyRepository(
         return playback
     }
 
-    override suspend fun getDevices(): Result<List<PlaybackDevice>> = Result.success(emptyList())
-    override suspend fun getQueue(): Result<PlaybackQueue> = Result.success(PlaybackQueue.Empty)
+    override suspend fun getDevices(): Result<List<PlaybackDevice>> {
+        deviceReads++
+        return Result.success(emptyList())
+    }
+
+    override suspend fun getQueue(): Result<PlaybackQueue> {
+        queueReads++
+        return Result.success(PlaybackQueue.Empty)
+    }
 
     override suspend fun play(): Result<Unit> = commandResult
     override suspend fun pause(): Result<Unit> = commandResult
