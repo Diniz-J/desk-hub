@@ -69,7 +69,7 @@ class HomeViewModel(
         }
     }
 
-    // Musica na Home: consulta mais leve (15s) que a aba Spotify. Para quando
+    // Musica na Home: consulta leve (5s) para refletir troca de faixa rapido. Para quando
     // ninguem observa (WhileSubscribed). Enquanto desconectado nao vai a rede.
     private val musicFlow: Flow<MusicTileState> = flow {
         while (true) {
@@ -140,6 +140,6 @@ class HomeViewModel(
         // Intervalo de atualizacao do clima enquanto a Home esta ativa.
         const val WEATHER_REFRESH_MS = WeatherRefresh.INTERVAL_MS
         // Musica atualiza mais vezes por mudar com frequencia.
-        const val MUSIC_REFRESH_MS = 15 * 1000L
+        const val MUSIC_REFRESH_MS = 5 * 1000L
     }
 }
