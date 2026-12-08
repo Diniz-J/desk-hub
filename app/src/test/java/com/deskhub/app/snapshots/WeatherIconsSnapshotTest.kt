@@ -18,7 +18,11 @@ import androidx.compose.ui.unit.dp
 import app.cash.paparazzi.DeviceConfig
 import app.cash.paparazzi.Paparazzi
 import com.deskhub.app.R
+import com.deskhub.app.core.design.ColorPalette
 import com.deskhub.app.core.design.DeskHubTheme
+import com.deskhub.app.core.design.ThemePhase
+import com.deskhub.app.core.design.colorsFor
+import com.deskhub.app.core.design.scheme
 import org.junit.Rule
 import org.junit.Test
 
@@ -48,7 +52,7 @@ class WeatherIconsSnapshotTest {
 
     @OptIn(ExperimentalLayoutApi::class)
     @Test fun weatherIconsGrid() = paparazzi.snapshot {
-        DeskHubTheme(useDarkTheme = false) {
+        DeskHubTheme(colors = ColorPalette.DEFAULT.scheme().colorsFor(ThemePhase.DAY)) {
             FlowRow(
                 horizontalArrangement = Arrangement.spacedBy(28.dp),
                 verticalArrangement = Arrangement.spacedBy(20.dp),
