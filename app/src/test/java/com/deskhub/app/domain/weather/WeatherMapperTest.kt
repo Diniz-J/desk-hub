@@ -30,4 +30,27 @@ class WeatherMapperTest {
         assertEquals(WeatherCondition.UNKNOWN, WeatherMapper.conditionFor(42))
         assertEquals(WeatherCondition.UNKNOWN, WeatherMapper.conditionFor(123))
     }
+
+    @Test
+    fun `garoa sem chuva medida vira parcialmente nublado no clima atual`() {
+        // Codigos de garoa (51, 53, 55) com precipitacao ~zero: dia seco.
+        assertEquals(WeatherCondition.PARTLY_CLOUDY, WeatherMapper.currentConditionFor(51, 0.0))
+        assertEquals(WeatherCondition.PARTLY_CLOUDY, WeatherMapper.currentConditionFor(51, 0.1))
+        assertEquals(WeatherCondition.PARTLY_CLOUDY, WeatherMapper.currentConditionFor(55, 0.1))
+    }
+
+    @Test
+    fun `garoa com chuva real continua garoa`() {
+        assertEquals(WeatherCondition.DRIZZLE, WeatherMapper.currentConditionFor(51, 0.2))
+        assertEquals(WeatherCondition.DRIZZLE, WeatherMapper.currentConditionFor(53, 0.8))
+    }
+
+    @Test
+    fun `chuva e demais condicoes nunca sao rebaixadas pela precipitacao`() {
+        // Chuva de verdade (63) com 0 mm medido ainda e chuva, nao e amaciada.
+        assertEquals(WeatherCondition.RAIN, WeatherMapper.currentConditionFor(63, 0.0))
+        assertEquals(WeatherCondition.RAIN_SHOWERS, WeatherMapper.currentConditionFor(80, 0.0))
+        assertEquals(WeatherCondition.CLEAR, WeatherMapper.currentConditionFor(0, 0.0))
+        assertEquals(WeatherCondition.THUNDERSTORM, WeatherMapper.currentConditionFor(95, 0.0))
+    }
 }
