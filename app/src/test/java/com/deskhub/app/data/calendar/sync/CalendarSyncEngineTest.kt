@@ -36,8 +36,10 @@ class CalendarSyncEngineTest {
     private val api = FakeCalendarApi()
     private val authClient = FakeAuthClient(token = "tok")
     private val tokenStore = FakeSyncTokenStore()
+    private val calendarRepository = FakeCalendarRepository()
 
-    private fun engine() = CalendarSyncEngine(api, eventDao, pendingDao, authClient, tokenStore)
+    private fun engine() =
+        CalendarSyncEngine(api, eventDao, pendingDao, authClient, tokenStore, calendarRepository)
 
     private fun localRow(id: Long, syncState: SyncState, externalId: String? = null, etag: String? = null) =
         EventEntity(
@@ -144,7 +146,9 @@ class CalendarSyncEngineTest {
     fun `sem token nao drena a fila`() = runBlocking {
         eventDao.rows[6] = localRow(6, SyncState.PENDING_CREATE)
         pendingDao.opsByEventId[6] = op(6, SyncOperationType.CREATE)
-        val offline = CalendarSyncEngine(api, eventDao, pendingDao, FakeAuthClient(token = null), tokenStore)
+        val offline = CalendarSyncEngine(
+            api, eventDao, pendingDao, FakeAuthClient(token = null), tokenStore, calendarRepository,
+        )
 
         val result = offline.sync()
 
@@ -305,6 +309,13 @@ private class FakeCalendarApi : CalendarApi {
         return list(syncToken, pageToken)
     }
 
+    override suspend fun listCalendars(
+        pageToken: String?,
+        minAccessRole: String?,
+        showHidden: Boolean?,
+    ): com.deskhub.app.data.calendar.dto.CalendarListResponseDto =
+        com.deskhub.app.data.calendar.dto.CalendarListResponseDto()
+
     override suspend fun getEvent(eventId: String, calendarId: String): GoogleEventDto = GoogleEventDto()
 
     override suspend fun insertEvent(event: GoogleEventDto, calendarId: String): GoogleEventDto {
@@ -327,11 +338,26 @@ private class FakeSyncTokenStore(initial: String? = null) : com.deskhub.app.core
     var token: String? = initial
     // Por padrao "nunca fez full sync" (null) -> a 1a passada e full sync.
     var lastFullSyncAt: Long? = null
-    override suspend fun getSyncToken(): String? = token
-    override suspend fun setSyncToken(token: String) { this.token = token }
-    override suspend fun clearSyncToken() { token = null }
-    override suspend fun getLastFullSyncAt(): Long? = lastFullSyncAt
-    override suspend fun setLastFullSyncAt(epochMillis: Long) { lastFullSyncAt = epochMillis }
+    // Os testes exercitam um unico calendario (o primary), entao o calendarId e ignorado.
+    override suspend fun getSyncToken(calendarId: String): String? = token
+    override suspend fun setSyncToken(calendarId: String, token: String) { this.token = token }
+    override suspend fun clearSyncToken(calendarId: String) { token = null }
+    override suspend fun getLastFullSyncAt(calendarId: String): Long? = lastFullSyncAt
+    override suspend fun setLastFullSyncAt(calendarId: String, epochMillis: Long) {
+        lastFullSyncAt = epochMillis
+    }
+}
+
+/**
+ * CalendarRepository de teste: nenhum calendario conhecido, para o motor cair no
+ * primary (comportamento single-calendar que estes testes exercitam).
+ */
+private class FakeCalendarRepository : com.deskhub.app.domain.repository.CalendarRepository {
+    override fun observeCalendars(): Flow<List<com.deskhub.app.domain.model.Calendar>> =
+        flowOf(emptyList())
+    override suspend fun all(): List<com.deskhub.app.domain.model.Calendar> = emptyList()
+    override suspend fun setSelected(calendarId: String, selected: Boolean) {}
+    override suspend fun refreshFromGoogle(): Boolean = false
 }
 
 private class FakeAuthClient(private val token: String?) : CalendarAuthClient {

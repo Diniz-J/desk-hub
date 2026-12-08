@@ -123,6 +123,13 @@ class CalendarConflictResolverTest {
 private class FakeGetApi : CalendarApi {
     var getResult: () -> GoogleEventDto = { GoogleEventDto() }
 
+    override suspend fun listCalendars(
+        pageToken: String?,
+        minAccessRole: String?,
+        showHidden: Boolean?,
+    ): com.deskhub.app.data.calendar.dto.CalendarListResponseDto =
+        com.deskhub.app.data.calendar.dto.CalendarListResponseDto()
+
     override suspend fun listEvents(
         calendarId: String,
         syncToken: String?,
