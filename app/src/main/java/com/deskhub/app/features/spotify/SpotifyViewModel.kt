@@ -89,16 +89,32 @@ class SpotifyViewModel(
      * Emite o estado da reproducao. A rede e consultada a cada [POLL_MS], mas a
      * barra de progresso avanca localmente a cada [PROGRESS_TICK_MS] a partir do
      * ultimo snapshot - evitando requisicoes so para mover o progresso.
+     *
+     * Fila e dispositivos so sao buscados quando o estado base (faixa ou
+     * play/pause) muda; um heartbeat a cada [HEARTBEAT_POLLS] polls cobre
+     * mudancas ortogonais (ex.: usuario troca de dispositivo no meio da musica
+     * pelo proprio Spotify).
      */
     private fun playbackFlow(): Flow<SpotifyUiState> = channelFlow {
         var snapshot: Snapshot = Snapshot.Pending
-        suspend fun reload() {
-            snapshot = fetch()
+        var pollsSinceContext = 0
+
+        suspend fun reload(forceContext: Boolean) {
+            // Esta propria consulta conta: HEARTBEAT_POLLS = 12 significa que o
+            // refetch acontece na 12a poll sem mudanca (e nao na 13a).
+            val heartbeatDue = pollsSinceContext + 1 >= HEARTBEAT_POLLS
+            val result = fetch(snapshot, refreshContext = forceContext || heartbeatDue)
+            snapshot = result.snapshot
+            pollsSinceContext = if (result.refreshedContext || snapshot !is Snapshot.Active) {
+                0
+            } else {
+                pollsSinceContext + 1
+            }
             send(snapshot.render())
         }
 
         send(SpotifyUiState.Loading)
-        reload()
+        reload(forceContext = true)
 
         launch {
             while (isActive) {
@@ -109,39 +125,63 @@ class SpotifyViewModel(
         launch {
             while (isActive) {
                 delay(POLL_MS)
-                reload()
+                reload(forceContext = false)
             }
         }
-        launch { refreshSignal.collect { reload() } }
+        launch { refreshSignal.collect { reload(forceContext = true) } }
 
         awaitClose { }
     }
 
-    private suspend fun fetch(): Snapshot = coroutineScope {
-        val devicesDeferred = async { repository.getDevices() }
-        val queueDeferred = async { repository.getQueue() }
-        repository.getPlaybackState().fold(
-            onSuccess = { playback ->
-                if (playback == null) {
-                    devicesDeferred.cancel()
-                    queueDeferred.cancel()
-                    Snapshot.Idle
-                } else {
-                    Snapshot.Active(
-                        playback = playback,
-                        devices = devicesDeferred.await().getOrDefault(emptyList()),
-                        queue = queueDeferred.await().getOrDefault(PlaybackQueue.Empty),
-                        fetchedAtMs = System.currentTimeMillis(),
-                    )
-                }
-            },
-            onFailure = {
-                devicesDeferred.cancel()
-                queueDeferred.cancel()
-                Snapshot.Unavailable
-            },
-        )
-    }
+    private suspend fun fetch(previous: Snapshot, refreshContext: Boolean): FetchResult =
+        coroutineScope {
+            repository.getPlaybackState().fold(
+                onSuccess = { playback ->
+                    if (playback == null) {
+                        FetchResult(Snapshot.Idle, refreshedContext = false)
+                    } else {
+                        val prev = previous as? Snapshot.Active
+                        // Mudou a faixa ou alternou play/pause: o contexto
+                        // (fila, dispositivos) provavelmente mudou tambem.
+                        val baseChanged = prev == null ||
+                            prev.playback.track.id != playback.track.id ||
+                            prev.playback.status != playback.status
+                        val shouldRefresh = refreshContext || baseChanged
+
+                        if (shouldRefresh) {
+                            val devicesDeferred = async { repository.getDevices() }
+                            val queueDeferred = async { repository.getQueue() }
+                            FetchResult(
+                                snapshot = Snapshot.Active(
+                                    playback = playback,
+                                    devices = devicesDeferred.await()
+                                        .getOrDefault(emptyList()),
+                                    queue = queueDeferred.await()
+                                        .getOrDefault(PlaybackQueue.Empty),
+                                    fetchedAtMs = System.currentTimeMillis(),
+                                ),
+                                refreshedContext = true,
+                            )
+                        } else {
+                            // Faixa e status iguais: reaproveita fila e
+                            // dispositivos do snapshot anterior.
+                            FetchResult(
+                                snapshot = Snapshot.Active(
+                                    playback = playback,
+                                    devices = prev!!.devices,
+                                    queue = prev.queue,
+                                    fetchedAtMs = System.currentTimeMillis(),
+                                ),
+                                refreshedContext = false,
+                            )
+                        }
+                    }
+                },
+                onFailure = { FetchResult(Snapshot.Unavailable, refreshedContext = false) },
+            )
+        }
+
+    private data class FetchResult(val snapshot: Snapshot, val refreshedContext: Boolean)
 
     fun play() = command { repository.play() }
     fun pause() = command { repository.pause() }
@@ -227,6 +267,11 @@ class SpotifyViewModel(
         // ja reduz a frequencia em segundo plano (para quando ninguem observa).
         const val POLL_MS = 5_000L
         const val PROGRESS_TICK_MS = 1_000L
+
+        // Fila e dispositivos sao re-consultados a cada HEARTBEAT_POLLS polls
+        // (~60s com POLL_MS = 5s) mesmo sem mudanca na faixa ou play/pause,
+        // para pegar troca de dispositivo e mudanca de fila feitas por fora.
+        const val HEARTBEAT_POLLS = 12
 
         // Folga para o Spotify registrar o comando antes da leitura seguinte.
         const val COMMAND_SETTLE_MS = 400L
