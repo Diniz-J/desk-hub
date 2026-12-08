@@ -44,5 +44,8 @@ object WeatherMapper {
     }
 
     // Abaixo disto a "garoa" do codigo e tratada como dia seco (traco de chuva).
-    private const val DRY_PRECIPITATION_MM = 0.2
+    // 0.5mm/h cobre casos reais de ceu de sol reportado como garoa densa (55) com
+    // chuva irrisoria (~0.3mm); como so a garoa (51/53/55) e amaciada, nunca chuva
+    // de verdade (61+), o limiar pode ser folgado sem suprimir chuva relevante.
+    private const val DRY_PRECIPITATION_MM = 0.5
 }
