@@ -25,7 +25,7 @@ import com.deskhub.app.data.weather.local.WeatherDao
         SelectedLocationEntity::class,
         WeatherCacheEntity::class,
     ],
-    version = 3,
+    version = 4,
     exportSchema = false,
 )
 abstract class DeskHubDatabase : RoomDatabase() {
@@ -43,7 +43,7 @@ abstract class DeskHubDatabase : RoomDatabase() {
             // Caminho de upgrade versionado preserva os dados do usuario. O
             // fallback destrutivo fica so como rede de seguranca para esquemas
             // antigos sem migracao conhecida (ex.: v1 pre-weather).
-            .addMigrations(MIGRATION_2_3)
+            .addMigrations(MIGRATION_2_3, MIGRATION_3_4)
             .fallbackToDestructiveMigration()
             .build()
     }

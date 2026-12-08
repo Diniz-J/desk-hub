@@ -1,5 +1,11 @@
 package com.deskhub.app.features.home
 
+import androidx.compose.animation.core.FastOutSlowInEasing
+import androidx.compose.animation.core.RepeatMode
+import androidx.compose.animation.core.animateFloat
+import androidx.compose.animation.core.infiniteRepeatable
+import androidx.compose.animation.core.rememberInfiniteTransition
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -24,6 +30,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -32,10 +39,11 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import com.deskhub.app.core.design.DeskHubTheme
 import com.deskhub.app.di.ServiceLocator
-import com.deskhub.app.domain.model.CalendarEvent
 import com.deskhub.app.features.weather.WeatherIcon
 import com.deskhub.app.features.weather.weatherIconRes
-import java.time.ZoneId
+import java.time.Duration
+import java.time.Instant
+import java.time.ZonedDateTime
 import java.time.format.DateTimeFormatter
 import java.util.Locale
 import kotlin.math.roundToInt
@@ -217,6 +225,7 @@ private fun AmbientRow(state: HomeUiState, modifier: Modifier = Modifier) {
         verticalAlignment = Alignment.Top,
         modifier = modifier.fillMaxWidth(),
     ) {
+        val now = state.now
         val music = state.music
         AmbientTile(
             icon = Icons.Outlined.MusicNote,
@@ -229,22 +238,43 @@ private fun AmbientRow(state: HomeUiState, modifier: Modifier = Modifier) {
             muted = music !is MusicTileState.Playing || !music.isPlaying,
             modifier = Modifier.weight(1f),
         )
+
+        // Proximo compromisso: titulo em destaque e, abaixo, quanto falta. Cue em
+        // dois estagios, ja que em modo quiosque nao ha notificacao do sistema:
+        // em accent a menos de uma hora ("ta chegando") e pulsando nos ultimos
+        // minutos antes de comecar ("ta na hora"), para puxar o olhar sem sair da
+        // tela.
+        val event = state.nextEvent
+        val secondsToEvent = event?.let { Duration.between(now.toInstant(), it.startAt).seconds }
         AmbientTile(
             icon = Icons.Outlined.Event,
             title = "Next up",
-            body = state.nextEvent?.let(::formatEventPreview) ?: "No upcoming events",
-            muted = state.nextEvent == null,
+            body = event?.title ?: "No upcoming events",
+            caption = event?.let { formatRelative(it.startAt, now, pastLabel = "Now") },
+            captionAccent = secondsToEvent != null && secondsToEvent < IMMINENT_MINUTES * 60,
+            // Pulsa so na contagem final ANTES de comecar; ao bater o horario
+            // (segundos <= 0) para e fica solido em "Now". Base em segundos para
+            // nao pulsar o primeiro minuto do evento ja em andamento.
+            pulse = event != null && !event.isAllDay &&
+                secondsToEvent != null && secondsToEvent in 1L..(PULSE_MINUTES * 60),
+            muted = event == null,
             modifier = Modifier.weight(1f),
         )
+
+        // Pendencia: em vez de so a contagem, mostra a proxima tarefa. A legenda
+        // traz o prazo (accent se vencida) e, se houver mais, um "+N more".
+        val task = state.nextTask
+        val overdue = task?.dueDate?.isBefore(now.toInstant()) == true
+        val dueText = task?.dueDate?.let { formatRelative(it, now, pastLabel = "Overdue") }
+        val moreText = if (state.pendingTaskCount > 1) "+${state.pendingTaskCount - 1} more" else null
         AmbientTile(
             icon = Icons.Outlined.TaskAlt,
             title = "Pending",
-            body = when (state.pendingTaskCount) {
-                0 -> "Nothing pending"
-                1 -> "1 task"
-                else -> "${state.pendingTaskCount} tasks"
-            },
-            muted = state.pendingTaskCount == 0,
+            body = task?.title ?: "Nothing pending",
+            caption = if (task == null) null
+                else listOfNotNull(dueText, moreText).joinToString(" · ").ifBlank { null },
+            captionAccent = overdue,
+            muted = task == null,
             modifier = Modifier.weight(1f),
         )
     }
@@ -257,10 +287,18 @@ private fun AmbientTile(
     body: String,
     muted: Boolean,
     modifier: Modifier = Modifier,
+    caption: String? = null,
+    captionAccent: Boolean = false,
+    pulse: Boolean = false,
 ) {
     val colors = DeskHubTheme.colors
     val typography = DeskHubTheme.typography
     val spacing = DeskHubTheme.spacing
+
+    // Enquanto pulsando, o icone e a legenda respiram entre opaco e meio
+    // apagado; parado, ficam solidos. O titulo (corpo) nao pulsa, para seguir
+    // legivel num relance.
+    val cueAlpha = if (pulse) pulseAlpha() else 1f
 
     Column(modifier = modifier) {
         Row(verticalAlignment = Alignment.CenterVertically) {
@@ -268,7 +306,9 @@ private fun AmbientTile(
                 imageVector = icon,
                 contentDescription = null,
                 tint = if (muted) colors.textMuted else colors.accent,
-                modifier = Modifier.height(20.dp),
+                modifier = Modifier
+                    .height(20.dp)
+                    .alpha(cueAlpha),
             )
             Spacer(Modifier.width(spacing.xs))
             Text(
@@ -287,11 +327,54 @@ private fun AmbientTile(
             maxLines = 1,
             overflow = TextOverflow.Ellipsis,
         )
+        if (caption != null) {
+            Spacer(Modifier.height(2.dp))
+            Text(
+                text = caption,
+                style = typography.label.copy(fontSize = 14.sp),
+                color = if (captionAccent) colors.accent else colors.textMuted,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.alpha(cueAlpha),
+            )
+        }
     }
 }
 
-private fun formatEventPreview(event: CalendarEvent): String {
-    val formatter = DateTimeFormatter.ofPattern("EEE HH:mm", Locale.getDefault())
-    val start = event.startAt.atZone(ZoneId.systemDefault()).format(formatter)
-    return "${event.title} · $start"
+// Alpha pulsante (respiracao lenta) para o cue de evento iminente. Infinito e
+// reversivel: sobe e desce suave, sem piscar, adequado a uma tela sempre ligada.
+@Composable
+private fun pulseAlpha(): Float {
+    val transition = rememberInfiniteTransition(label = "imminentPulse")
+    val alpha by transition.animateFloat(
+        initialValue = 1f,
+        targetValue = 0.35f,
+        animationSpec = infiniteRepeatable(
+            animation = tween(durationMillis = 1000, easing = FastOutSlowInEasing),
+            repeatMode = RepeatMode.Reverse,
+        ),
+        label = "imminentPulseAlpha",
+    )
+    return alpha
 }
+
+// Quanto falta (ou ha quanto passou) para um instante, curto para o modo
+// ambiente. pastLabel cobre o caso ja vencido: "Overdue" numa tarefa, "Now"
+// num evento ja em andamento.
+private fun formatRelative(target: Instant, now: ZonedDateTime, pastLabel: String): String {
+    val seconds = Duration.between(now.toInstant(), target).seconds
+    return when {
+        seconds < 0 -> pastLabel            // ja comecou/venceu: "Now" ou "Overdue"
+        seconds < 60 -> "in 1 min"          // ultimo minuto antes de comecar
+        seconds < 3600 -> "in ${seconds / 60} min"
+        seconds < 12 * 3600 -> "in ${seconds / 3600}h"
+        else -> target.atZone(now.zone)
+            .format(DateTimeFormatter.ofPattern("EEE HH:mm", Locale.getDefault()))
+    }
+}
+
+// Janela em que o proximo evento passa a chamar atencao (accent na legenda).
+private const val IMMINENT_MINUTES = 60L
+
+// Janela final, ja colada no horario, em que o cue passa a pulsar.
+private const val PULSE_MINUTES = 15L

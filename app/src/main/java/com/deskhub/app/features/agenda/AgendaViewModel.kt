@@ -3,7 +3,10 @@ package com.deskhub.app.features.agenda
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.viewModelScope
+import com.deskhub.app.core.util.RecurrenceExpander
 import com.deskhub.app.domain.model.CalendarEvent
+import com.deskhub.app.domain.model.RecurrenceFrequency
+import com.deskhub.app.domain.model.RecurrenceRule
 import com.deskhub.app.domain.model.Task
 import com.deskhub.app.domain.repository.EventRepository
 import com.deskhub.app.domain.repository.TaskRepository
@@ -13,11 +16,13 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
+import java.time.DayOfWeek
 import java.time.Instant
 import java.time.LocalDate
 import java.time.LocalDateTime
 import java.time.LocalTime
 import java.time.ZoneId
+import java.util.UUID
 
 data class AgendaUiState(
     val tasks: List<Task> = emptyList(),
@@ -40,6 +45,11 @@ sealed interface Composing {
         val startTime: LocalTime = LocalTime.now(),
         val endDate: LocalDate = LocalDate.now(),
         val endTime: LocalTime = LocalTime.now(),
+        // Recorrencia (so na criacao): null = nao repete. WEEKLY usa
+        // [recurrenceWeekdays]; [recurrenceUntil] e o fim inclusivo.
+        val frequency: RecurrenceFrequency? = null,
+        val recurrenceWeekdays: Set<DayOfWeek> = emptySet(),
+        val recurrenceUntil: LocalDate = LocalDate.now().plusMonths(1),
         // Evento sendo editado (null = criacao). Guardado inteiro para preservar
         // id/source/externalId/etag ao salvar — o resto vira copia por cima dele.
         val editing: CalendarEvent? = null,
@@ -139,21 +149,57 @@ class AgendaViewModel(
                     // Fim invalido (anterior ou igual ao inicio) vira bloco de 1h.
                     endAt = if (chosenEnd.isAfter(startAt)) chosenEnd else startAt.plusSeconds(60 * 60)
                 }
-                // Edicao: copia por cima do original para preservar os campos de
-                // sync (id, source, externalId, etag). Criacao: evento local novo.
-                val base = current.editing ?: CalendarEvent(title = "", startAt = startAt, endAt = endAt)
-                val event = base.copy(
-                    title = current.title.trim(),
-                    startAt = startAt,
-                    endAt = endAt,
-                    timeZone = zone.id,
-                    isAllDay = current.allDay,
-                    location = current.location.trim().ifBlank { null },
-                    updatedAt = now,
-                )
-                viewModelScope.launch {
-                    eventRepository.upsert(event)
-                    composing.value = null
+                val title = current.title.trim()
+                val location = current.location.trim().ifBlank { null }
+                val frequency = current.frequency
+                if (current.editing == null && frequency != null) {
+                    // Serie recorrente: materializa uma ocorrencia por data, todas
+                    // com o mesmo seriesId, preservando a hora e a duracao da ancora.
+                    val rule = RecurrenceRule(frequency, current.recurrenceWeekdays, current.recurrenceUntil)
+                    val dates = RecurrenceExpander.expand(current.startDate, rule)
+                    val seriesId = UUID.randomUUID().toString()
+                    val durationSeconds = endAt.epochSecond - startAt.epochSecond
+                    val events = dates.map { date ->
+                        val occStart: Instant
+                        val occEnd: Instant
+                        if (current.allDay) {
+                            occStart = date.atStartOfDay(zone).toInstant()
+                            occEnd = date.plusDays(1).atStartOfDay(zone).toInstant()
+                        } else {
+                            occStart = date.atTime(current.startTime).atZone(zone).toInstant()
+                            occEnd = occStart.plusSeconds(durationSeconds)
+                        }
+                        CalendarEvent(
+                            title = title,
+                            startAt = occStart,
+                            endAt = occEnd,
+                            timeZone = zone.id,
+                            isAllDay = current.allDay,
+                            location = location,
+                            seriesId = seriesId,
+                        )
+                    }
+                    viewModelScope.launch {
+                        eventRepository.createSeries(events)
+                        composing.value = null
+                    }
+                } else {
+                    // Edicao: copia por cima do original para preservar os campos de
+                    // sync (id, source, externalId, etag). Criacao avulsa: evento novo.
+                    val base = current.editing ?: CalendarEvent(title = "", startAt = startAt, endAt = endAt)
+                    val event = base.copy(
+                        title = title,
+                        startAt = startAt,
+                        endAt = endAt,
+                        timeZone = zone.id,
+                        isAllDay = current.allDay,
+                        location = location,
+                        updatedAt = now,
+                    )
+                    viewModelScope.launch {
+                        eventRepository.upsert(event)
+                        composing.value = null
+                    }
                 }
             }
         }
@@ -169,6 +215,10 @@ class AgendaViewModel(
 
     fun deleteEvent(event: CalendarEvent) {
         viewModelScope.launch { eventRepository.delete(event.id) }
+    }
+
+    fun deleteEventSeries(seriesId: String) {
+        viewModelScope.launch { eventRepository.deleteSeries(seriesId) }
     }
 
     class Factory(
