@@ -120,6 +120,9 @@ fun AppScaffold(serviceLocator: ServiceLocator, modifier: Modifier = Modifier) {
     DisposableEffect(Unit) {
         onDispose { voiceVm.stopWakeWord() }
     }
+    // Lembrete falado: inicia uma vez (idempotente). O toggle do board liga/desliga
+    // a fala em si; o observador apenas fica de prontidao.
+    LaunchedEffect(Unit) { voiceVm.startProactiveReminders() }
 
     val indicatorAlpha by animateFloatAsState(
         targetValue = if (awake) 1f else 0f,

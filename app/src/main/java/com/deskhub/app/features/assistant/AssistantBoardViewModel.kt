@@ -39,6 +39,7 @@ class AssistantBoardViewModel(
     fun setAssistantName(name: String) = viewModelScope.launch { prefsRepo.setAssistantName(name) }
     fun setWakeWord(phrase: String) = viewModelScope.launch { prefsRepo.setWakeWord(phrase) }
     fun setWakeWordEnabled(enabled: Boolean) = viewModelScope.launch { prefsRepo.setWakeWordEnabled(enabled) }
+    fun setSpokenReminders(enabled: Boolean) = viewModelScope.launch { prefsRepo.setSpokenRemindersEnabled(enabled) }
 
     class Factory(
         private val prefsRepo: PreferencesRepository,
