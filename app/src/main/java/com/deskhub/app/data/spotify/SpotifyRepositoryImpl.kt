@@ -2,6 +2,7 @@ package com.deskhub.app.data.spotify
 
 import com.deskhub.app.data.spotify.dto.DeviceDto
 import com.deskhub.app.data.spotify.dto.PlaybackDto
+import com.deskhub.app.data.spotify.dto.PlayUrisBody
 import com.deskhub.app.data.spotify.dto.TrackDto
 import com.deskhub.app.data.spotify.dto.TransferPlaybackBody
 import com.deskhub.app.domain.spotify.PlaybackContent
@@ -123,6 +124,14 @@ class SpotifyRepositoryImpl(
         val body = response.body() ?: return@runCatchingSpotify null
         body.toDomain()
     }
+
+    override suspend fun search(query: String, limit: Int): Result<List<TrackInfo>> = runCatchingSpotify {
+        api.search(query = query, type = "track", limit = limit.coerceIn(1, 20))
+            .tracks.items.map { it.toTrackInfo() }
+    }
+
+    override suspend fun playTrack(uri: String): Result<Unit> =
+        command { api.playUris(PlayUrisBody(uris = listOf(uri))) }
 
     override suspend fun getDevices(): Result<List<PlaybackDevice>> = runCatchingSpotify {
         api.getDevices().devices.map { it.toDomain() }

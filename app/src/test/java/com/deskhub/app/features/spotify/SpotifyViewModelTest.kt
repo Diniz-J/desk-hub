@@ -275,6 +275,10 @@ private class FakeSpotifyRepository(
         return Result.success(PlaybackQueue.Empty)
     }
 
+    override suspend fun search(query: String, limit: Int): Result<List<TrackInfo>> =
+        Result.success(emptyList())
+    override suspend fun playTrack(uri: String): Result<Unit> = commandResult
+
     override suspend fun play(): Result<Unit> = commandResult
     override suspend fun pause(): Result<Unit> = commandResult
     override suspend fun next(): Result<Unit> = commandResult
