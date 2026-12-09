@@ -7,6 +7,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
 import app.cash.paparazzi.DeviceConfig
 import app.cash.paparazzi.Paparazzi
+import com.deskhub.app.core.datastore.AssistantPreferences
 import com.deskhub.app.core.datastore.ThemeMode
 import com.deskhub.app.core.datastore.UserPreferences
 import com.deskhub.app.core.design.ColorPalette
@@ -22,6 +23,8 @@ import com.deskhub.app.domain.model.Task
 import com.deskhub.app.features.agenda.AgendaContent
 import com.deskhub.app.features.agenda.AgendaUiState
 import com.deskhub.app.features.agenda.Composing
+import com.deskhub.app.features.assistant.AssistantBoard
+import com.deskhub.app.features.assistant.AssistantBoardUiState
 import com.deskhub.app.features.home.HomeContent
 import com.deskhub.app.features.home.HomeUiState
 import com.deskhub.app.features.notes.NotesContent
@@ -242,6 +245,27 @@ class ScreenshotTest {
             onToggleCalendar = { _, _ -> },
         )
     }
+
+    // --- Assistant board ----------------------------------------------------
+
+    @Test fun assistantDay() = snap(dark = false) {
+        AssistantBoard(ui = sampleAssistantState(), lastCommand = "o que tenho amanha", lastResponse = "Amanha voce tem dentista as 15h.")
+    }
+
+    @Test fun assistantNight() = snap(dark = true) {
+        AssistantBoard(ui = sampleAssistantState(), lastCommand = "o que tenho amanha", lastResponse = "Amanha voce tem dentista as 15h.")
+    }
+
+    private fun sampleAssistantState() = AssistantBoardUiState(
+        prefs = AssistantPreferences(
+            tapToTalkEnabled = true,
+            userName = "Diniz",
+            assistantName = "Jarvis",
+            wakeWord = "ei jarvis",
+            wakeWordEnabled = false,
+        ),
+        configured = true,
+    )
 
     private fun sampleWeatherLocation() = WeatherLocationUiState(
         selected = WeatherLocation(
