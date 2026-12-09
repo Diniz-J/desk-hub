@@ -10,6 +10,11 @@ captures/
 .externalNativeBuild/
 .cxx/
 
+# Local AI/editor agent state (never versioned)
+.claude/
+CLAUDE.md
+CLAUDE.local.md
+
 # SDK and secrets
 local.properties
 *.jks
