@@ -4,12 +4,15 @@ import android.Manifest
 import android.content.pm.PackageManager
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.RepeatMode
 import androidx.compose.animation.core.animateFloat
 import androidx.compose.animation.core.infiniteRepeatable
 import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -62,6 +65,7 @@ import kotlin.math.roundToInt
 fun HomeScreen(
     serviceLocator: ServiceLocator,
     modifier: Modifier = Modifier,
+    voiceButtonVisible: Boolean = false,
 ) {
     val vm: HomeViewModel = viewModel(
         factory = HomeViewModel.Factory(
@@ -88,7 +92,13 @@ fun HomeScreen(
         if (granted) voiceVm.onMicTap() else permissionLauncher.launch(Manifest.permission.RECORD_AUDIO)
     }
 
-    HomeContent(state = state, voiceState = voiceState, onMicTap = onMicTap, modifier = modifier)
+    HomeContent(
+        state = state,
+        voiceState = voiceState,
+        onMicTap = onMicTap,
+        voiceButtonVisible = voiceButtonVisible,
+        modifier = modifier,
+    )
 }
 
 @Composable
@@ -97,6 +107,7 @@ fun HomeContent(
     modifier: Modifier = Modifier,
     voiceState: VoiceState = VoiceState.IDLE,
     onMicTap: () -> Unit = {},
+    voiceButtonVisible: Boolean = false,
 ) {
     val spacing = DeskHubTheme.spacing
 
@@ -137,14 +148,17 @@ fun HomeContent(
             modifier = Modifier.align(Alignment.BottomStart),
         )
 
-        // Simbolo de voz centrado na AREA LIVRE (nao no centro da tela): o vao
-        // aberto da direita, abaixo do clima e ao lado/abaixo do relogio, acima da
-        // linha de baixo. Por isso o vies empurra pra direita e um pouco pra baixo.
-        VoiceMicButton(
-            state = voiceState,
-            onClick = onMicTap,
-            modifier = Modifier.align(BiasAlignment(horizontalBias = 0.58f, verticalBias = 0.3f)),
-        )
+        // Simbolo de voz no vao livre da direita (eixo vertical abaixo do clima,
+        // horizontal na altura dos segundos). So aparece apos um toque na tela e
+        // some sozinho em ~15s, com um fade simples.
+        AnimatedVisibility(
+            visible = voiceButtonVisible,
+            enter = fadeIn(),
+            exit = fadeOut(),
+            modifier = Modifier.align(BiasAlignment(horizontalBias = 0.74f, verticalBias = 0.0f)),
+        ) {
+            VoiceMicButton(state = voiceState, onClick = onMicTap)
+        }
     }
 }
 
