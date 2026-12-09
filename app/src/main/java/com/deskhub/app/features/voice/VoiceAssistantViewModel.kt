@@ -8,6 +8,8 @@ import com.deskhub.app.features.voice.llm.ConfirmationRequest
 import com.deskhub.app.features.voice.llm.ConversationTurn
 import com.deskhub.app.features.voice.llm.LlmRole
 import com.deskhub.app.features.voice.llm.VoiceBrain
+import com.deskhub.app.features.voice.wakeword.NoopWakeWordDetector
+import com.deskhub.app.features.voice.wakeword.WakeWordDetector
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.flow.MutableStateFlow
 import java.time.Duration
@@ -32,8 +34,14 @@ class VoiceAssistantViewModel(
     // Cerebro LLM (Tier 1). Default no-op: quando nao ha config BYOK, ou em testes
     // do Tier 0, o fluxo cai no "nao entendi" da Fase 1 sem tocar na rede.
     private val brain: VoiceBrain = VoiceBrain { _, _, _ -> null },
+    // Detector de palavra-gatilho. Default no-op: sem engine real (ou em testes) a
+    // escuta por wake word simplesmente nao dispara nada.
+    private val wakeDetector: WakeWordDetector = NoopWakeWordDetector,
     private val now: () -> LocalDateTime = { LocalDateTime.now() },
 ) : ViewModel() {
+
+    // Se a escuta por wake word esta ligada (para retomar o detector apos cada ciclo).
+    private var wakeListening = false
 
     // Historico multi-turno (so turnos de texto). Expira apos um tempo de silencio,
     // para "e amanha?" encadear mas uma nova conversa comecar limpa.
@@ -115,6 +123,35 @@ class VoiceAssistantViewModel(
         lastTurnAt = now()
     }
 
+    /** Liga a escuta por wake word (frase-gatilho). Idempotente. */
+    fun startWakeWord() {
+        if (wakeListening) return
+        wakeListening = true
+        wakeDetector.start(::onWakeWord)
+    }
+
+    /** Desliga a escuta por wake word e solta o microfone. */
+    fun stopWakeWord() {
+        wakeListening = false
+        wakeDetector.stop()
+    }
+
+    // Disparado pelo detector ao ouvir a frase-gatilho: roda um ciclo completo, igual ao
+    // toque. Solta o microfone da deteccao durante o ciclo (o STT precisa dele) e retoma
+    // a escuta ao fim. Ignora se ja ha um ciclo em curso.
+    private fun onWakeWord() {
+        if (_state.value != VoiceState.IDLE) return
+        _state.value = VoiceState.LISTENING
+        viewModelScope.launch {
+            wakeDetector.stop()
+            try {
+                runCycle()
+            } finally {
+                if (wakeListening) wakeDetector.start(::onWakeWord)
+            }
+        }
+    }
+
     /** Um toque inicia o ciclo; ignora toques enquanto um ciclo esta em curso. */
     fun onMicTap() {
         if (_state.value != VoiceState.IDLE) return
@@ -165,10 +202,11 @@ class VoiceAssistantViewModel(
         private val parser: IntentParser,
         private val executor: IntentExecutor,
         private val brain: VoiceBrain,
+        private val wakeDetector: WakeWordDetector = NoopWakeWordDetector,
     ) : ViewModelProvider.Factory {
         @Suppress("UNCHECKED_CAST")
         override fun <T : ViewModel> create(modelClass: Class<T>): T =
-            VoiceAssistantViewModel(speechInput, speechOutput, parser, executor, brain) as T
+            VoiceAssistantViewModel(speechInput, speechOutput, parser, executor, brain, wakeDetector) as T
     }
 
     private companion object {

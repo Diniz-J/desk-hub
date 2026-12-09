@@ -1,5 +1,6 @@
 package com.deskhub.app.features.voice
 
+import com.deskhub.app.features.voice.wakeword.WakeWordDetector
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.test.StandardTestDispatcher
@@ -31,9 +32,20 @@ class VoiceAssistantViewModelTest {
     @Before fun setUp() = Dispatchers.setMain(dispatcher)
     @After fun tearDown() = Dispatchers.resetMain()
 
-    private fun vm(speechInput: SpeechInput, speechOutput: SpeechOutput): VoiceAssistantViewModel {
+    private fun vm(
+        speechInput: SpeechInput,
+        speechOutput: SpeechOutput,
+        wakeDetector: WakeWordDetector = com.deskhub.app.features.voice.wakeword.NoopWakeWordDetector,
+    ): VoiceAssistantViewModel {
         val executor = IntentExecutor(events, tasks, notes, weather, zone) { now.atZone(zone).toInstant() }
-        return VoiceAssistantViewModel(speechInput, speechOutput, RuleIntentParser(), executor) { now }
+        return VoiceAssistantViewModel(
+            speechInput,
+            speechOutput,
+            RuleIntentParser(),
+            executor,
+            wakeDetector = wakeDetector,
+            now = { now },
+        )
     }
 
     @Test
@@ -63,6 +75,23 @@ class VoiceAssistantViewModelTest {
     }
 
     @Test
+    fun `detectar a wake word dispara um ciclo e retoma a escuta`() = runTest(dispatcher) {
+        val out = FakeSpeechOutput()
+        val detector = FakeWakeWordDetector()
+        val model = vm(FakeSpeechInput("criar evento amanhã às 15h reunião"), out, detector)
+
+        model.startWakeWord()
+        assertTrue(detector.listening)
+
+        detector.fire() // o engine "ouviu" a frase-gatilho
+        runCurrent()
+
+        assertEquals("Reunião", events.saved?.title)
+        assertEquals(VoiceState.IDLE, model.state.value)
+        assertTrue("deve retomar a escuta apos o ciclo", detector.listening)
+    }
+
+    @Test
     fun `toque e ignorado enquanto um ciclo esta em curso`() = runTest(dispatcher) {
         val out = FakeSpeechOutput()
         val model = vm(FakeSpeechInput("anota comprar café"), out)
@@ -83,4 +112,14 @@ private class FakeSpeechInput(private val transcript: String?) : SpeechInput {
 private class FakeSpeechOutput : SpeechOutput {
     var spoken: String? = null
     override suspend fun speak(text: String) { spoken = text }
+}
+
+// Detector controlavel: guarda o callback e [fire] simula uma deteccao da frase.
+private class FakeWakeWordDetector : WakeWordDetector {
+    var listening = false
+        private set
+    private var onWake: (() -> Unit)? = null
+    override fun start(onWake: () -> Unit) { this.onWake = onWake; listening = true }
+    override fun stop() { listening = false }
+    fun fire() = onWake?.invoke() ?: Unit
 }

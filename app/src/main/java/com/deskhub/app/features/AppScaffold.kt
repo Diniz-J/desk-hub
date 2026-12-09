@@ -20,6 +20,7 @@ import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
@@ -102,6 +103,24 @@ fun AppScaffold(serviceLocator: ServiceLocator, modifier: Modifier = Modifier) {
         serviceLocator.preferencesRepository.assistantPreferences.map { it.tapToTalkEnabled }
     }.collectAsState(initial = true)
 
+    // Instancia unica do VM de voz, compartilhada por todas as paginas (o pager usa o
+    // ViewModelStoreOwner da Activity). Serve ao board, ao dialog de confirmacao e a
+    // escuta por wake word abaixo.
+    val voiceVm: VoiceAssistantViewModel = viewModel(factory = serviceLocator.voiceAssistantFactory)
+
+    // Wake word: quando ligada nas config, o VM escuta a frase-gatilho e dispara o ciclo
+    // sozinho (hoje com detector no-op; o engine real entra numa fatia seguinte). Enquanto
+    // o scaffold esta em tela; sai de cena -> solta o microfone.
+    val wakeWordEnabled by remember(serviceLocator) {
+        serviceLocator.preferencesRepository.assistantPreferences.map { it.wakeWordEnabled }
+    }.collectAsState(initial = false)
+    LaunchedEffect(wakeWordEnabled) {
+        if (wakeWordEnabled) voiceVm.startWakeWord() else voiceVm.stopWakeWord()
+    }
+    DisposableEffect(Unit) {
+        onDispose { voiceVm.stopWakeWord() }
+    }
+
     val indicatorAlpha by animateFloatAsState(
         targetValue = if (awake) 1f else 0f,
         label = "indicatorAlpha",
@@ -147,10 +166,9 @@ fun AppScaffold(serviceLocator: ServiceLocator, modifier: Modifier = Modifier) {
         )
     }
 
-    // Confirmacao de acao destrutiva do cerebro de voz, no nivel do scaffold: o
-    // pedido pode vir da Home ou do board do assistente, entao o dialog vive aqui
-    // (instancia unica do voice VM, compartilhada por todas as paginas).
-    val voiceVm: VoiceAssistantViewModel = viewModel(factory = serviceLocator.voiceAssistantFactory)
+    // Confirmacao de acao destrutiva do cerebro de voz, no nivel do scaffold: o pedido
+    // pode vir da Home ou do board do assistente, entao o dialog vive aqui (sobre a
+    // instancia unica de [voiceVm] declarada acima).
     val pendingConfirmation by voiceVm.pendingConfirmation.collectAsStateWithLifecycle()
     pendingConfirmation?.let { request ->
         ConfirmDialog(
