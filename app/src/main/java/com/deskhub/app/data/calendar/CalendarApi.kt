@@ -1,5 +1,6 @@
 package com.deskhub.app.data.calendar
 
+import com.deskhub.app.data.calendar.dto.CalendarListResponseDto
 import com.deskhub.app.data.calendar.dto.EventListResponseDto
 import com.deskhub.app.data.calendar.dto.GoogleEventDto
 import retrofit2.Response
@@ -27,6 +28,15 @@ import retrofit2.http.Query
  * status (ex.: 412 Precondition Failed, 410 Gone) sem desserializar o corpo.
  */
 interface CalendarApi {
+    // Lista os calendarios da conta autorizada. Usado pela tela de selecao e pelo
+    // pull multi-calendario. minAccessRole = "reader" cobre leitura e escrita.
+    @GET("users/me/calendarList")
+    suspend fun listCalendars(
+        @Query("pageToken") pageToken: String? = null,
+        @Query("minAccessRole") minAccessRole: String? = "reader",
+        @Query("showHidden") showHidden: Boolean? = null,
+    ): CalendarListResponseDto
+
     @GET("calendars/{calendarId}/events")
     suspend fun listEvents(
         @Path("calendarId") calendarId: String = PRIMARY,

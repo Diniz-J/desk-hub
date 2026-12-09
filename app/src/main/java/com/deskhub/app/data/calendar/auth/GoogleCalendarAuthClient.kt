@@ -16,9 +16,11 @@ import kotlin.coroutines.resumeWithException
 
 /**
  * Implementacao sobre o AuthorizationClient do Google Identity Services. Pede
- * apenas o escopo [CALENDAR_EVENTS_SCOPE]. O token de acesso tem vida curta e e
- * gerenciado pelo Play Services; a cada necessidade pedimos um novo via
- * [peekAccessToken] (silencioso) — por isso nada e guardado em disco.
+ * [CALENDAR_EVENTS_SCOPE] (ler/editar eventos) e [CALENDAR_LIST_SCOPE] (listar
+ * os calendarios do usuario, necessario para o seletor multi-calendario). O
+ * token de acesso tem vida curta e e gerenciado pelo Play Services; a cada
+ * necessidade pedimos um novo via [peekAccessToken] (silencioso) — por isso
+ * nada e guardado em disco.
  */
 class GoogleCalendarAuthClient(
     context: Context,
@@ -28,7 +30,7 @@ class GoogleCalendarAuthClient(
     private val authorizationClient = Identity.getAuthorizationClient(context.applicationContext)
 
     private val request = AuthorizationRequest.builder()
-        .setRequestedScopes(listOf(Scope(CALENDAR_EVENTS_SCOPE)))
+        .setRequestedScopes(listOf(Scope(CALENDAR_EVENTS_SCOPE), Scope(CALENDAR_LIST_SCOPE)))
         .build()
 
     override val connection: Flow<CalendarConnection> = store.connection
@@ -82,5 +84,8 @@ class GoogleCalendarAuthClient(
 
     private companion object {
         const val CALENDAR_EVENTS_SCOPE = "https://www.googleapis.com/auth/calendar.events"
+        // So leitura da lista de calendarios (calendarList.list); nao da acesso a
+        // eventos. Minimo necessario para o seletor multi-calendario.
+        const val CALENDAR_LIST_SCOPE = "https://www.googleapis.com/auth/calendar.calendarlist.readonly"
     }
 }

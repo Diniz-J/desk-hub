@@ -15,7 +15,9 @@ import com.deskhub.app.data.calendar.auth.AuthorizationStep
 import com.deskhub.app.data.calendar.auth.CalendarAuthClient
 import com.deskhub.app.data.calendar.sync.CalendarConflictResolver
 import com.deskhub.app.domain.calendar.CalendarConnection
+import com.deskhub.app.domain.model.Calendar
 import com.deskhub.app.domain.model.CalendarEvent
+import com.deskhub.app.domain.repository.CalendarRepository
 import com.deskhub.app.domain.repository.EventRepository
 import com.deskhub.app.domain.weather.WeatherLocation
 import com.deskhub.app.domain.weather.WeatherRepository
@@ -70,7 +72,14 @@ class SettingsViewModel(
     private val eventRepository: EventRepository,
     private val syncScheduler: SyncScheduler,
     private val conflictResolver: CalendarConflictResolver,
+    private val calendarRepository: CalendarRepository,
 ) : ViewModel() {
+    /** Calendarios da conta e quais estao selecionados para sincronizar. */
+    val calendars: StateFlow<List<Calendar>> = calendarRepository.observeCalendars().stateIn(
+        viewModelScope,
+        SharingStarted.WhileSubscribed(5_000L),
+        emptyList(),
+    )
     val preferences: StateFlow<UserPreferences> = repository.preferences.stateIn(
         viewModelScope,
         SharingStarted.WhileSubscribed(5_000L),
@@ -87,6 +96,10 @@ class SettingsViewModel(
         viewModelScope.launch {
             calendarAuthClient.connection.collect { conn ->
                 _calendar.update { it.copy(connection = conn) }
+                // Conta conectada: atualiza a lista de calendarios da conta.
+                if (conn is CalendarConnection.Connected) {
+                    launch { calendarRepository.refreshFromGoogle() }
+                }
             }
         }
         viewModelScope.launch {
@@ -156,6 +169,14 @@ class SettingsViewModel(
 
     fun syncNow() = syncScheduler.requestSync()
 
+    /** Marca/desmarca um calendario para sincronizar e dispara uma passada de sync. */
+    fun toggleCalendar(calendarId: String, selected: Boolean) {
+        viewModelScope.launch {
+            calendarRepository.setSelected(calendarId, selected)
+            syncScheduler.requestSync()
+        }
+    }
+
     // Cancelado a cada tecla para aplicar debounce na busca da API de geocoding.
     private var searchJob: Job? = null
 
@@ -214,6 +235,7 @@ class SettingsViewModel(
         private val eventRepository: EventRepository,
         private val syncScheduler: SyncScheduler,
         private val conflictResolver: CalendarConflictResolver,
+        private val calendarRepository: CalendarRepository,
     ) : ViewModelProvider.Factory {
         @Suppress("UNCHECKED_CAST")
         override fun <T : ViewModel> create(modelClass: Class<T>): T =
@@ -224,6 +246,7 @@ class SettingsViewModel(
                 eventRepository,
                 syncScheduler,
                 conflictResolver,
+                calendarRepository,
             ) as T
     }
 

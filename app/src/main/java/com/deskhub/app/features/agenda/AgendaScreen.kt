@@ -74,6 +74,7 @@ fun AgendaScreen(serviceLocator: ServiceLocator, modifier: Modifier = Modifier) 
         factory = AgendaViewModel.Factory(
             taskRepository = serviceLocator.taskRepository,
             eventRepository = serviceLocator.eventRepository,
+            calendarRepository = serviceLocator.calendarRepository,
         ),
     )
     val state by vm.uiState.collectAsStateWithLifecycle()
@@ -155,6 +156,8 @@ fun AgendaContent(
                 items(items = state.events, key = { "e-${it.id}" }) { event ->
                     EventRow(
                         event = event,
+                        editable = state.isEditable(event),
+                        calendarColorHex = state.colorHexFor(event),
                         onEdit = { onStartEditEvent(event) },
                         // Serie pede confirmacao (esta / toda a serie); avulso exclui direto.
                         onDelete = { if (event.seriesId != null) pendingDelete = event else onDeleteEvent(event) },
@@ -699,10 +702,21 @@ private fun TaskRow(task: Task, onToggle: () -> Unit, onDelete: () -> Unit) {
 }
 
 @Composable
-private fun EventRow(event: CalendarEvent, onEdit: () -> Unit, onDelete: () -> Unit) {
+private fun EventRow(
+    event: CalendarEvent,
+    editable: Boolean,
+    calendarColorHex: String? = null,
+    onEdit: () -> Unit,
+    onDelete: () -> Unit,
+) {
     val colors = DeskHubTheme.colors
     val typography = DeskHubTheme.typography
     val spacing = DeskHubTheme.spacing
+    // Cor do calendario de origem; cai para o accent quando ausente ou invalida.
+    // visibleOn garante contraste com o fundo do card para a cor nunca sumir
+    // (ex.: um calendario de cor quase preta num tema escuro).
+    val dotColor = parseHexColor(calendarColorHex)?.visibleOn(colors.surfaceMuted)
+        ?: colors.accentSecondary
 
     Row(
         verticalAlignment = Alignment.CenterVertically,
@@ -716,11 +730,16 @@ private fun EventRow(event: CalendarEvent, onEdit: () -> Unit, onDelete: () -> U
             modifier = Modifier
                 .size(8.dp)
                 .clip(CircleShape)
-                .background(colors.accentSecondary),
+                .background(dotColor),
         )
         Spacer(Modifier.width(spacing.md))
-        // Tocar no corpo do evento abre o compositor em modo edicao.
-        Column(modifier = Modifier.weight(1f).clickable(onClick = onEdit)) {
+        // Tocar no corpo abre o compositor em modo edicao — so para eventos
+        // editaveis; os de calendario somente leitura nao reagem ao toque.
+        Column(
+            modifier = Modifier
+                .weight(1f)
+                .then(if (editable) Modifier.clickable(onClick = onEdit) else Modifier),
+        ) {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Text(
                     text = event.title,
@@ -753,13 +772,49 @@ private fun EventRow(event: CalendarEvent, onEdit: () -> Unit, onDelete: () -> U
                 overflow = TextOverflow.Ellipsis,
             )
         }
-        Icon(
-            imageVector = Icons.Outlined.Delete,
-            contentDescription = "Delete",
-            tint = colors.textMuted,
-            modifier = Modifier
-                .size(20.dp)
-                .clickable(onClick = onDelete),
-        )
+        // Calendario somente leitura: sem excluir (nem editar); so exibe o evento.
+        if (editable) {
+            Icon(
+                imageVector = Icons.Outlined.Delete,
+                contentDescription = "Delete",
+                tint = colors.textMuted,
+                modifier = Modifier
+                    .size(20.dp)
+                    .clickable(onClick = onDelete),
+            )
+        }
     }
+}
+
+// Converte "#RRGGBB" (ou "#AARRGGBB") do Google para Color; null se vazio ou
+// malformado, para o chamador cair no accent padrao sem quebrar a renderizacao.
+private fun parseHexColor(hex: String?): Color? {
+    val raw = hex?.trim()?.removePrefix("#") ?: return null
+    if (raw.length != 6 && raw.length != 8) return null
+    val value = raw.toLongOrNull(16) ?: return null
+    val argb = if (raw.length == 6) value or 0xFF000000L else value
+    return Color(argb.toInt())
+}
+
+private fun luminance(c: Color): Float = 0.299f * c.red + 0.587f * c.green + 0.114f * c.blue
+
+// Garante uma separacao minima de luminancia contra [background], misturando a
+// cor na direcao do branco (fundo escuro) ou do preto (fundo claro) so o
+// suficiente. Mantem o tema circadiano: a mesma cor nunca some, seja de dia ou
+// de noite. Devolve a propria cor quando ja contrasta.
+private fun Color.visibleOn(background: Color, minSeparation: Float = 0.25f): Color {
+    val bg = luminance(background)
+    val fg = luminance(this)
+    val gap = kotlin.math.abs(fg - bg)
+    if (gap >= minSeparation) return this
+    val target = if (bg < 0.5f) Color.White else Color.Black
+    val reach = kotlin.math.abs(luminance(target) - fg)
+    if (reach < 0.001f) return this
+    val t = ((minSeparation - gap) / reach).coerceIn(0f, 1f)
+    return Color(
+        red = red + (target.red - red) * t,
+        green = green + (target.green - green) * t,
+        blue = blue + (target.blue - blue) * t,
+        alpha = alpha,
+    )
 }

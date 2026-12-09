@@ -73,25 +73,25 @@ class PreferencesRepository(private val context: Context) : SyncTokenStore {
     // DataStore; os tokens de OAuth, esses sim sensiveis, serao guardados
     // cifrados em outra camada.
 
-    /** Cursor da ultima sincronizacao incremental de eventos, ou null para full sync. */
-    override suspend fun getSyncToken(): String? =
-        context.dataStore.data.first()[Keys.GOOGLE_SYNC_TOKEN]
+    /** Cursor da ultima sincronizacao incremental do calendario, ou null para full sync. */
+    override suspend fun getSyncToken(calendarId: String): String? =
+        context.dataStore.data.first()[Keys.syncToken(calendarId)]
 
-    override suspend fun setSyncToken(token: String) {
-        context.dataStore.edit { it[Keys.GOOGLE_SYNC_TOKEN] = token }
+    override suspend fun setSyncToken(calendarId: String, token: String) {
+        context.dataStore.edit { it[Keys.syncToken(calendarId)] = token }
     }
 
-    /** Invalida o cursor, forcando uma sincronizacao completa na proxima vez. */
-    override suspend fun clearSyncToken() {
-        context.dataStore.edit { it.remove(Keys.GOOGLE_SYNC_TOKEN) }
+    /** Invalida o cursor do calendario, forcando full sync na proxima vez. */
+    override suspend fun clearSyncToken(calendarId: String) {
+        context.dataStore.edit { it.remove(Keys.syncToken(calendarId)) }
     }
 
-    /** Marca temporal do ultimo full sync, para re-ancorar a janela 1x/dia. */
-    override suspend fun getLastFullSyncAt(): Long? =
-        context.dataStore.data.first()[Keys.LAST_FULL_SYNC_AT]
+    /** Marca temporal do ultimo full sync do calendario, para re-ancorar a janela 1x/dia. */
+    override suspend fun getLastFullSyncAt(calendarId: String): Long? =
+        context.dataStore.data.first()[Keys.lastFullSyncAt(calendarId)]
 
-    override suspend fun setLastFullSyncAt(epochMillis: Long) {
-        context.dataStore.edit { it[Keys.LAST_FULL_SYNC_AT] = epochMillis }
+    override suspend fun setLastFullSyncAt(calendarId: String, epochMillis: Long) {
+        context.dataStore.edit { it[Keys.lastFullSyncAt(calendarId)] = epochMillis }
     }
 
     private object Keys {
@@ -102,7 +102,12 @@ class PreferencesRepository(private val context: Context) : SyncTokenStore {
         val DUSK_START_HOUR = intPreferencesKey("dusk_start_hour")
         val NIGHT_START_HOUR = intPreferencesKey("night_start_hour")
         val KEEP_SCREEN_ON = booleanPreferencesKey("keep_screen_on")
-        val GOOGLE_SYNC_TOKEN = stringPreferencesKey("google_calendar_sync_token")
-        val LAST_FULL_SYNC_AT = longPreferencesKey("google_calendar_last_full_sync_at")
+
+        // Cursor e marca de full sync por calendario: a chave inclui o calendarId.
+        fun syncToken(calendarId: String) =
+            stringPreferencesKey("google_calendar_sync_token_$calendarId")
+
+        fun lastFullSyncAt(calendarId: String) =
+            longPreferencesKey("google_calendar_last_full_sync_at_$calendarId")
     }
 }

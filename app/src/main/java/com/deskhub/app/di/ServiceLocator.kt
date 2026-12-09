@@ -11,6 +11,7 @@ import com.deskhub.app.core.datastore.PreferencesRepository
 import com.deskhub.app.core.sync.SyncScheduler
 import com.deskhub.app.data.calendar.CalendarApi
 import com.deskhub.app.data.calendar.CalendarAuthInterceptor
+import com.deskhub.app.data.calendar.CalendarRepositoryImpl
 import com.deskhub.app.data.calendar.auth.CalendarAuthClient
 import com.deskhub.app.data.calendar.sync.CalendarConflictResolver
 import com.deskhub.app.data.calendar.sync.CalendarSyncEngine
@@ -31,6 +32,7 @@ import com.deskhub.app.data.spotify.SpotifyTokenStore
 import com.deskhub.app.data.weather.GeocodingApi
 import com.deskhub.app.data.weather.WeatherApi
 import com.deskhub.app.data.weather.WeatherRepositoryImpl
+import com.deskhub.app.domain.repository.CalendarRepository
 import com.deskhub.app.domain.repository.EventRepository
 import com.deskhub.app.domain.repository.NoteRepository
 import com.deskhub.app.domain.repository.TaskRepository
@@ -97,6 +99,13 @@ class ServiceLocator(context: Context) {
         .build()
         .create(CalendarApi::class.java)
 
+    // Calendarios da conta e a escolha de quais sincronizar (tela de selecao + motor).
+    val calendarRepository: CalendarRepository = CalendarRepositoryImpl(
+        calendarApi,
+        database.calendarDao(),
+        calendarAuthClient,
+    )
+
     // Nucleo do push da fila de sincronizacao, consumido pelo CalendarSyncWorker.
     val calendarSyncEngine: CalendarSyncEngine = CalendarSyncEngine(
         calendarApi,
@@ -104,6 +113,7 @@ class ServiceLocator(context: Context) {
         database.pendingOperationDao(),
         calendarAuthClient,
         preferencesRepository,
+        calendarRepository,
     )
 
     // Resolucao manual de conflitos (acionada pela UI de Settings).

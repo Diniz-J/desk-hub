@@ -47,8 +47,10 @@ class CalendarFlowQaTest {
     private val api = QaCalendarApi()
     private val authClient = QaAuthClient(token = "tok")
     private val tokenStore = QaSyncTokenStore()
+    private val calendarRepository = QaCalendarRepository()
 
-    private fun engine() = CalendarSyncEngine(api, eventDao, pendingDao, authClient, tokenStore)
+    private fun engine() =
+        CalendarSyncEngine(api, eventDao, pendingDao, authClient, tokenStore, calendarRepository)
 
     private fun row(
         id: Long,
@@ -186,6 +188,13 @@ private class QaCalendarApi : CalendarApi {
         return pages.getOrElse(call++) { EventListResponseDto() }
     }
 
+    override suspend fun listCalendars(
+        pageToken: String?,
+        minAccessRole: String?,
+        showHidden: Boolean?,
+    ): com.deskhub.app.data.calendar.dto.CalendarListResponseDto =
+        com.deskhub.app.data.calendar.dto.CalendarListResponseDto()
+
     override suspend fun getEvent(eventId: String, calendarId: String): GoogleEventDto = GoogleEventDto()
 
     override suspend fun insertEvent(event: GoogleEventDto, calendarId: String): GoogleEventDto =
@@ -205,11 +214,22 @@ private class QaCalendarApi : CalendarApi {
 private class QaSyncTokenStore(initial: String? = null) : SyncTokenStore {
     var token: String? = initial
     var lastFullSyncAt: Long? = null
-    override suspend fun getSyncToken(): String? = token
-    override suspend fun setSyncToken(token: String) { this.token = token }
-    override suspend fun clearSyncToken() { token = null }
-    override suspend fun getLastFullSyncAt(): Long? = lastFullSyncAt
-    override suspend fun setLastFullSyncAt(epochMillis: Long) { lastFullSyncAt = epochMillis }
+    override suspend fun getSyncToken(calendarId: String): String? = token
+    override suspend fun setSyncToken(calendarId: String, token: String) { this.token = token }
+    override suspend fun clearSyncToken(calendarId: String) { token = null }
+    override suspend fun getLastFullSyncAt(calendarId: String): Long? = lastFullSyncAt
+    override suspend fun setLastFullSyncAt(calendarId: String, epochMillis: Long) {
+        lastFullSyncAt = epochMillis
+    }
+}
+
+/** Nenhum calendario conhecido: o motor cai no primary (fluxo single-calendar). */
+private class QaCalendarRepository : com.deskhub.app.domain.repository.CalendarRepository {
+    override fun observeCalendars(): Flow<List<com.deskhub.app.domain.model.Calendar>> =
+        flowOf(emptyList())
+    override suspend fun all(): List<com.deskhub.app.domain.model.Calendar> = emptyList()
+    override suspend fun setSelected(calendarId: String, selected: Boolean) {}
+    override suspend fun refreshFromGoogle(): Boolean = false
 }
 
 private class QaAuthClient(private val token: String?) : CalendarAuthClient {

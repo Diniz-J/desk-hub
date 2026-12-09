@@ -72,3 +72,27 @@ val MIGRATION_3_4 = object : Migration(3, 4) {
         db.execSQL("CREATE INDEX IF NOT EXISTS index_events_seriesId ON events(seriesId)")
     }
 }
+
+/**
+ * v4 -> v5: sincronizacao de varios calendarios. Acrescenta a "events" a coluna
+ * "calendarId" (null nos eventos existentes, tratados como o primary) e cria a
+ * tabela "calendars", que lista os calendarios da conta e guarda quais o usuario
+ * escolheu sincronizar. Migracao nao destrutiva: nenhuma linha existente muda.
+ */
+val MIGRATION_4_5 = object : Migration(4, 5) {
+    override fun migrate(db: SupportSQLiteDatabase) {
+        db.execSQL("ALTER TABLE events ADD COLUMN calendarId TEXT")
+        db.execSQL(
+            """
+            CREATE TABLE IF NOT EXISTS calendars (
+                id TEXT NOT NULL,
+                summary TEXT NOT NULL,
+                colorHex TEXT,
+                accessRole TEXT NOT NULL,
+                selected INTEGER NOT NULL,
+                PRIMARY KEY(id)
+            )
+            """.trimIndent(),
+        )
+    }
+}

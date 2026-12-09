@@ -49,6 +49,7 @@ import com.deskhub.app.core.design.ThemePhase
 import com.deskhub.app.core.design.scheme
 import com.deskhub.app.di.ServiceLocator
 import com.deskhub.app.domain.calendar.CalendarConnection
+import com.deskhub.app.domain.model.Calendar
 import com.deskhub.app.domain.weather.WeatherLocation
 
 @Composable
@@ -61,11 +62,13 @@ fun SettingsScreen(serviceLocator: ServiceLocator, modifier: Modifier = Modifier
             serviceLocator.eventRepository,
             serviceLocator.syncScheduler,
             serviceLocator.calendarConflictResolver,
+            serviceLocator.calendarRepository,
         ),
     )
     val prefs by vm.preferences.collectAsStateWithLifecycle()
     val weatherLocation by vm.weatherLocation.collectAsStateWithLifecycle()
     val calendar by vm.calendar.collectAsStateWithLifecycle()
+    val calendars by vm.calendars.collectAsStateWithLifecycle()
 
     // Lanca o consentimento do Google quando o ViewModel pede, via o PendingIntent
     // do Identity Services; o resultado volta para completar a autorizacao.
@@ -84,6 +87,8 @@ fun SettingsScreen(serviceLocator: ServiceLocator, modifier: Modifier = Modifier
         prefs = prefs,
         weatherLocation = weatherLocation,
         calendar = calendar,
+        calendars = calendars,
+        onToggleCalendar = vm::toggleCalendar,
         onSelectTheme = vm::setThemeMode,
         onSelectPalette = vm::setPalette,
         onSetPhaseHour = vm::setPhaseStartHour,
@@ -104,6 +109,8 @@ fun SettingsContent(
     prefs: UserPreferences,
     weatherLocation: WeatherLocationUiState,
     calendar: CalendarUiState,
+    calendars: List<Calendar>,
+    onToggleCalendar: (String, Boolean) -> Unit,
     onSelectTheme: (ThemeMode) -> Unit,
     onSelectPalette: (ColorPalette) -> Unit,
     onSetPhaseHour: (ThemePhase, Int) -> Unit,
@@ -178,6 +185,8 @@ fun SettingsContent(
         SectionLabel("Google Calendar")
         CalendarSection(
             state = calendar,
+            calendars = calendars,
+            onToggleCalendar = onToggleCalendar,
             onConnect = onConnectCalendar,
             onDisconnect = onDisconnectCalendar,
             onSyncNow = onSyncNow,
@@ -309,6 +318,8 @@ private fun formatLocation(location: WeatherLocation): String =
 @Composable
 private fun CalendarSection(
     state: CalendarUiState,
+    calendars: List<Calendar>,
+    onToggleCalendar: (String, Boolean) -> Unit,
     onConnect: () -> Unit,
     onDisconnect: () -> Unit,
     onSyncNow: () -> Unit,
@@ -353,6 +364,22 @@ private fun CalendarSection(
                 filled = true,
                 enabled = !state.connecting,
                 onClick = onConnect,
+            )
+        }
+    }
+
+    if (connected && calendars.isNotEmpty()) {
+        Spacer(Modifier.height(spacing.md))
+        Text(
+            text = "Calendars to sync",
+            style = typography.bodySmall,
+            color = colors.textMuted,
+        )
+        Spacer(Modifier.height(spacing.xs))
+        calendars.forEach { calendar ->
+            CalendarToggleRow(
+                calendar = calendar,
+                onToggle = { selected -> onToggleCalendar(calendar.id, selected) },
             )
         }
     }
@@ -638,6 +665,42 @@ private fun PaletteSwatch(
             text = palette.displayName,
             style = typography.bodySmall,
             color = if (selected) colors.textPrimary else colors.textMuted,
+        )
+    }
+}
+
+@Composable
+private fun CalendarToggleRow(
+    calendar: Calendar,
+    onToggle: (Boolean) -> Unit,
+) {
+    val colors = DeskHubTheme.colors
+    val typography = DeskHubTheme.typography
+    val spacing = DeskHubTheme.spacing
+
+    Row(
+        verticalAlignment = Alignment.CenterVertically,
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(vertical = spacing.xs),
+    ) {
+        Column(modifier = Modifier.weight(1f)) {
+            Text(calendar.summary, style = typography.body, color = colors.textPrimary)
+            // So leitura (feriados, calendarios assinados): aparecem mas nao podem
+            // ser editados — a agenda esconde editar/excluir para esses eventos.
+            if (!calendar.writable) {
+                Text("Read-only", style = typography.bodySmall, color = colors.textMuted)
+            }
+        }
+        Switch(
+            checked = calendar.selected,
+            onCheckedChange = onToggle,
+            colors = SwitchDefaults.colors(
+                checkedThumbColor = colors.background,
+                checkedTrackColor = colors.accent,
+                uncheckedThumbColor = colors.textMuted,
+                uncheckedTrackColor = colors.surface,
+            ),
         )
     }
 }

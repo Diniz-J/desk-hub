@@ -34,6 +34,7 @@ data class EventEntity(
     val updatedAt: Long,
     val lastSyncedAt: Long?,
     val seriesId: String? = null,
+    val calendarId: String? = null,
 ) {
     fun toDomain(): CalendarEvent = CalendarEvent(
         id = id,
@@ -51,6 +52,7 @@ data class EventEntity(
         updatedAt = Instant.ofEpochMilli(updatedAt),
         lastSyncedAt = lastSyncedAt?.let(Instant::ofEpochMilli),
         seriesId = seriesId,
+        calendarId = calendarId,
     )
 
     companion object {
@@ -70,6 +72,7 @@ data class EventEntity(
             updatedAt = event.updatedAt.toEpochMilli(),
             lastSyncedAt = event.lastSyncedAt?.toEpochMilli(),
             seriesId = event.seriesId,
+            calendarId = event.calendarId,
         )
     }
 }
