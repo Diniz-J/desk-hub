@@ -34,6 +34,9 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -44,6 +47,7 @@ import androidx.lifecycle.viewmodel.compose.viewModel
 import com.deskhub.app.core.datastore.ThemeMode
 import com.deskhub.app.core.datastore.UserPreferences
 import com.deskhub.app.core.design.ColorPalette
+import com.deskhub.app.core.design.ConfirmDialog
 import com.deskhub.app.core.design.DeskHubTheme
 import com.deskhub.app.core.design.ThemePhase
 import com.deskhub.app.core.design.scheme
@@ -353,11 +357,22 @@ private fun CalendarSection(
         Text(message, style = typography.bodySmall, color = colors.textSecondary)
     }
 
+    var confirmDisconnect by remember { mutableStateOf(false) }
+    if (confirmDisconnect) {
+        ConfirmDialog(
+            title = "Disconnect calendar",
+            message = "This removes the Google Calendar connection and its synced events from this device.",
+            confirmLabel = "Disconnect",
+            onConfirm = { onDisconnect(); confirmDisconnect = false },
+            onDismiss = { confirmDisconnect = false },
+        )
+    }
+
     Spacer(Modifier.height(spacing.sm))
     Row(horizontalArrangement = Arrangement.spacedBy(spacing.sm)) {
         if (connected) {
             PillButton(label = "Sync now", filled = true, onClick = onSyncNow)
-            PillButton(label = "Disconnect", filled = false, onClick = onDisconnect)
+            PillButton(label = "Disconnect", filled = false, onClick = { confirmDisconnect = true })
         } else {
             PillButton(
                 label = if (state.connecting) "Connecting..." else "Connect",
