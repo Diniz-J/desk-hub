@@ -28,6 +28,21 @@ data class UserPreferences(
     val keepScreenOn: Boolean = true,
 )
 
+/**
+ * Preferencias do assistente de voz, nao sensiveis (a chave BYOK e sensivel e fica
+ * cifrada no AssistantConfigStore). [tapToTalkEnabled] desliga o toque-para-falar
+ * quando a wake word assumir. [userName] e como o assistente trata a pessoa;
+ * [assistantName] e a identidade dele. [wakeWord]/[wakeWordEnabled] guardam o
+ * gatilho (a deteccao em si vem numa fatia futura).
+ */
+data class AssistantPreferences(
+    val tapToTalkEnabled: Boolean = true,
+    val userName: String = "",
+    val assistantName: String = "",
+    val wakeWord: String = "",
+    val wakeWordEnabled: Boolean = false,
+)
+
 private val Context.dataStore: DataStore<Preferences> by preferencesDataStore(name = "desk_hub_prefs")
 
 class PreferencesRepository(private val context: Context) : SyncTokenStore {
@@ -42,6 +57,36 @@ class PreferencesRepository(private val context: Context) : SyncTokenStore {
             nightStartHour = prefs[Keys.NIGHT_START_HOUR] ?: ThemeSchedule.DEFAULT_NIGHT_START_HOUR,
             keepScreenOn = prefs[Keys.KEEP_SCREEN_ON] ?: true,
         )
+    }
+
+    val assistantPreferences: Flow<AssistantPreferences> = context.dataStore.data.map { prefs ->
+        AssistantPreferences(
+            tapToTalkEnabled = prefs[Keys.TAP_TO_TALK] ?: true,
+            userName = prefs[Keys.USER_NAME].orEmpty(),
+            assistantName = prefs[Keys.ASSISTANT_NAME].orEmpty(),
+            wakeWord = prefs[Keys.WAKE_WORD].orEmpty(),
+            wakeWordEnabled = prefs[Keys.WAKE_WORD_ENABLED] ?: false,
+        )
+    }
+
+    suspend fun setTapToTalkEnabled(enabled: Boolean) {
+        context.dataStore.edit { it[Keys.TAP_TO_TALK] = enabled }
+    }
+
+    suspend fun setUserName(name: String) {
+        context.dataStore.edit { it[Keys.USER_NAME] = name.trim() }
+    }
+
+    suspend fun setAssistantName(name: String) {
+        context.dataStore.edit { it[Keys.ASSISTANT_NAME] = name.trim() }
+    }
+
+    suspend fun setWakeWord(phrase: String) {
+        context.dataStore.edit { it[Keys.WAKE_WORD] = phrase.trim() }
+    }
+
+    suspend fun setWakeWordEnabled(enabled: Boolean) {
+        context.dataStore.edit { it[Keys.WAKE_WORD_ENABLED] = enabled }
     }
 
     suspend fun setThemeMode(mode: ThemeMode) {
@@ -102,6 +147,13 @@ class PreferencesRepository(private val context: Context) : SyncTokenStore {
         val DUSK_START_HOUR = intPreferencesKey("dusk_start_hour")
         val NIGHT_START_HOUR = intPreferencesKey("night_start_hour")
         val KEEP_SCREEN_ON = booleanPreferencesKey("keep_screen_on")
+
+        // Assistente de voz (preferencias nao sensiveis).
+        val TAP_TO_TALK = booleanPreferencesKey("assistant_tap_to_talk_enabled")
+        val USER_NAME = stringPreferencesKey("assistant_user_name")
+        val ASSISTANT_NAME = stringPreferencesKey("assistant_name")
+        val WAKE_WORD = stringPreferencesKey("assistant_wake_word")
+        val WAKE_WORD_ENABLED = booleanPreferencesKey("assistant_wake_word_enabled")
 
         // Cursor e marca de full sync por calendario: a chave inclui o calendarId.
         fun syncToken(calendarId: String) =
