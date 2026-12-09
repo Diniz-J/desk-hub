@@ -3,6 +3,7 @@ package com.deskhub.app.features.voice.llm
 import kotlinx.coroutines.runBlocking
 import kotlinx.serialization.json.JsonObject
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
 import org.junit.Test
 
 /**
@@ -110,5 +111,21 @@ class AssistantBrainTest {
         val brain = AssistantBrain(llm, { null }, emptyList())
         assertEquals(null, brain.handle("qualquer coisa", emptyList(), gate))
         assertEquals(0, llm.callCount)
+    }
+
+    @Test fun personaNamesGoIntoTheSystemPrompt() = runBlocking {
+        val llm = FakeLlmClient(mutableListOf(LlmResponse(content = "Pronto.", toolCalls = emptyList())))
+        val brain = AssistantBrain(
+            llm,
+            { config },
+            emptyList(),
+            loadPersona = { AssistantPersona(userName = "Diniz", assistantName = "Jarvis") },
+        )
+
+        brain.handle("oi", emptyList(), gate)
+
+        val systemPrompt = llm.lastRequest!!.messages.first { it.role == LlmRole.SYSTEM }.content.orEmpty()
+        assertTrue(systemPrompt.contains("Jarvis"))
+        assertTrue(systemPrompt.contains("Diniz"))
     }
 }
