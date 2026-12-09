@@ -137,13 +137,13 @@ fun HomeContent(
             modifier = Modifier.align(Alignment.BottomStart),
         )
 
-        // Simbolo de voz centrado no espaco vazio da direita (entre o relogio, a
-        // esquerda, e a borda): vies horizontal entre o centro e a ponta, e
-        // centrado na vertical, abaixo do clima.
+        // Simbolo de voz centrado na AREA LIVRE (nao no centro da tela): o vao
+        // aberto da direita, abaixo do clima e ao lado/abaixo do relogio, acima da
+        // linha de baixo. Por isso o vies empurra pra direita e um pouco pra baixo.
         VoiceMicButton(
             state = voiceState,
             onClick = onMicTap,
-            modifier = Modifier.align(BiasAlignment(horizontalBias = 0.55f, verticalBias = 0f)),
+            modifier = Modifier.align(BiasAlignment(horizontalBias = 0.58f, verticalBias = 0.3f)),
         )
     }
 }
