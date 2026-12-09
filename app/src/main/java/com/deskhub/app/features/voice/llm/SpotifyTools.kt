@@ -4,14 +4,14 @@ import com.deskhub.app.domain.spotify.SpotifyRepository
 import kotlinx.serialization.Serializable
 
 /**
- * Ferramentas de musica (incremento da Fase 2). Usam metodos que o
- * [SpotifyRepository] ja expoe (play/pause/next/previous/volume e estado) — nao
- * ha API nova aqui. Tocar por pedido ("toca Pink Floyd") exige search + play-by-URI,
- * que o repositorio ainda nao tem, e fica para uma fatia propria.
+ * Ferramentas de musica (incremento da Fase 2) sobre o [SpotifyRepository]:
+ * controle da reproducao, estado atual e tocar por pedido ("toca Pink Floyd")
+ * via busca + play-by-URI.
  */
 fun spotifyVoiceTools(spotify: SpotifyRepository): List<VoiceTool> = listOf(
     ControlMusicTool(spotify),
     QueryMusicTool(spotify),
+    PlayMusicTool(spotify),
 )
 
 private class ControlMusicTool(
@@ -50,6 +50,39 @@ private class ControlMusicTool(
         return result.fold(
             onSuccess = { ok },
             onFailure = { "Nao consegui controlar a musica agora." },
+        )
+    }
+}
+
+private class PlayMusicTool(
+    private val spotify: SpotifyRepository,
+) : VoiceTool {
+    @Serializable private data class Args(val query: String = "")
+
+    override val spec = LlmToolSpec(
+        name = "play_music",
+        description = "Busca uma musica/artista no Spotify e toca a melhor faixa.",
+        parametersSchema = objectSchema(
+            required = listOf("query"),
+            properties = mapOf(
+                "query" to stringProp("O que tocar: nome da musica, artista ou ambos."),
+            ),
+        ),
+    )
+
+    override suspend fun execute(argumentsJson: String): String {
+        if (!spotify.connected.value) return "O Spotify nao esta conectado."
+        val query = parseArgs(argumentsJson) { Args() }.query.trim()
+        if (query.isBlank()) return "Diga o que voce quer ouvir."
+        val track = spotify.search(query, limit = 1).getOrNull()?.firstOrNull()
+            ?: return "Nao encontrei nada para \"$query\"."
+        val id = track.id ?: return "Nao consegui tocar essa faixa."
+        return spotify.playTrack("spotify:track:$id").fold(
+            onSuccess = {
+                val artista = track.artists.takeIf { it.isNotBlank() }?.let { " de $it" } ?: ""
+                "Tocando ${track.title}$artista."
+            },
+            onFailure = { "Achei a musica, mas nao consegui tocar agora." },
         )
     }
 }

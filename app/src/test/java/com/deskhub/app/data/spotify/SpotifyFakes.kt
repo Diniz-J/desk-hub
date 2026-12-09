@@ -2,7 +2,9 @@ package com.deskhub.app.data.spotify
 
 import com.deskhub.app.data.spotify.dto.DevicesResponseDto
 import com.deskhub.app.data.spotify.dto.PlaybackDto
+import com.deskhub.app.data.spotify.dto.PlayUrisBody
 import com.deskhub.app.data.spotify.dto.QueueResponseDto
+import com.deskhub.app.data.spotify.dto.SearchResponseDto
 import com.deskhub.app.data.spotify.dto.TokenResponseDto
 import com.deskhub.app.data.spotify.dto.TransferPlaybackBody
 import okhttp3.Protocol
@@ -83,6 +85,10 @@ class FakeSpotifyApi(
 ) : SpotifyApi {
     var lastTransfer: TransferPlaybackBody? = null
     var lastVolume: Int? = null
+    var search: SearchResponseDto = SearchResponseDto()
+    var searchThrows: Throwable? = null
+    var lastSearchQuery: String? = null
+    var lastPlayUris: PlayUrisBody? = null
 
     override suspend fun getPlayback(): Response<PlaybackDto> {
         playbackThrows?.let { throw it }
@@ -97,6 +103,17 @@ class FakeSpotifyApi(
     override suspend fun getQueue(): QueueResponseDto {
         queueThrows?.let { throw it }
         return queue
+    }
+
+    override suspend fun search(query: String, type: String, limit: Int): SearchResponseDto {
+        lastSearchQuery = query
+        searchThrows?.let { throw it }
+        return search
+    }
+
+    override suspend fun playUris(body: PlayUrisBody): Response<Unit> {
+        lastPlayUris = body
+        return commandResponse()
     }
 
     override suspend fun play(): Response<Unit> = commandResponse()

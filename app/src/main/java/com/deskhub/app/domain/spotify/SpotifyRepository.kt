@@ -49,6 +49,12 @@ interface SpotifyRepository {
     /** Reproducao atual, ou null quando nao ha nada tocando (HTTP 204). */
     suspend fun getPlaybackState(): Result<PlaybackState?>
 
+    /** Busca faixas por texto (nome e/ou artista). Lista vazia = nada encontrado. */
+    suspend fun search(query: String, limit: Int = 5): Result<List<TrackInfo>>
+
+    /** Toca a faixa do [uri] (formato spotify:track:...). */
+    suspend fun playTrack(uri: String): Result<Unit>
+
     /** Dispositivos disponiveis no Spotify Connect. */
     suspend fun getDevices(): Result<List<PlaybackDevice>>
 

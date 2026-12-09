@@ -82,3 +82,20 @@ data class TransferPlaybackBody(
     @SerialName("device_ids") val deviceIds: List<String>,
     val play: Boolean = true,
 )
+
+/** Resposta de GET /v1/search?type=track. So a pagina de faixas interessa. */
+@Serializable
+data class SearchResponseDto(
+    val tracks: TracksPageDto = TracksPageDto(),
+)
+
+@Serializable
+data class TracksPageDto(
+    val items: List<TrackDto> = emptyList(),
+)
+
+/** Corpo de PUT /v1/me/player/play para tocar faixas especificas (por URI). */
+@Serializable
+data class PlayUrisBody(
+    val uris: List<String>,
+)

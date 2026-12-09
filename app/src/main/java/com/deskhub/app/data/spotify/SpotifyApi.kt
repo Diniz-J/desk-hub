@@ -2,7 +2,9 @@ package com.deskhub.app.data.spotify
 
 import com.deskhub.app.data.spotify.dto.DevicesResponseDto
 import com.deskhub.app.data.spotify.dto.PlaybackDto
+import com.deskhub.app.data.spotify.dto.PlayUrisBody
 import com.deskhub.app.data.spotify.dto.QueueResponseDto
+import com.deskhub.app.data.spotify.dto.SearchResponseDto
 import com.deskhub.app.data.spotify.dto.TransferPlaybackBody
 import retrofit2.Response
 import retrofit2.http.Body
@@ -28,8 +30,18 @@ interface SpotifyApi {
     @GET("v1/me/player/queue")
     suspend fun getQueue(): QueueResponseDto
 
+    @GET("v1/search")
+    suspend fun search(
+        @Query("q") query: String,
+        @Query("type") type: String,
+        @Query("limit") limit: Int,
+    ): SearchResponseDto
+
     @PUT("v1/me/player/play")
     suspend fun play(): Response<Unit>
+
+    @PUT("v1/me/player/play")
+    suspend fun playUris(@Body body: PlayUrisBody): Response<Unit>
 
     @PUT("v1/me/player/pause")
     suspend fun pause(): Response<Unit>
