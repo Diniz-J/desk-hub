@@ -110,6 +110,7 @@ private class QueryAgendaTool(
 ) : VoiceTool {
     @Serializable private data class Args(val scope: String = "next")
 
+    override val cacheable = true
     override val spec = LlmToolSpec(
         name = "query_agenda",
         description = "Consulta os eventos da agenda.",
@@ -202,6 +203,7 @@ private class QueryTasksTool(
     private val tasks: TaskRepository,
     private val zone: ZoneId,
 ) : VoiceTool {
+    override val cacheable = true
     override val spec = LlmToolSpec(
         name = "query_tasks",
         description = "Lista as tarefas pendentes, com seus ids.",
@@ -269,6 +271,7 @@ private class CreateNoteTool(
 private class QueryNotesTool(
     private val notes: NoteRepository,
 ) : VoiceTool {
+    override val cacheable = true
     override val spec = LlmToolSpec(
         name = "query_notes",
         description = "Lista as notas mais recentes, com seus ids.",
@@ -294,6 +297,7 @@ private class QueryWeatherTool(
 ) : VoiceTool {
     @Serializable private data class Args(val scope: String = "now")
 
+    override val cacheable = true
     override val spec = LlmToolSpec(
         name = "query_weather",
         description = "Consulta o clima da cidade configurada.",

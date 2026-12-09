@@ -1,6 +1,5 @@
 package com.deskhub.app.features.voice.llm
 
-import com.deskhub.app.data.llm.AssistantConfigStore
 import java.time.LocalDateTime
 import java.time.format.DateTimeFormatter
 import java.util.Locale
@@ -42,8 +41,10 @@ fun interface ConfirmationGate {
 
 class AssistantBrain(
     private val llmClient: LlmClient,
-    private val configStore: AssistantConfigStore,
+    // Funcao (nao o store concreto) para o cerebro ficar puro e testavel em JVM.
+    private val loadConfig: () -> AssistantConfig?,
     private val tools: List<VoiceTool>,
+    private val cache: IntentCache = InMemoryIntentCache(),
     private val clock: () -> LocalDateTime = { LocalDateTime.now() },
     // Teto de rodadas do loop: evita um modelo que fica pedindo ferramenta sem
     // nunca concluir prender o ciclo de voz.
@@ -53,12 +54,19 @@ class AssistantBrain(
     private val toolsByName = tools.associateBy { it.spec.name }
 
     override suspend fun handle(transcript: String, gate: ConfirmationGate): String? {
-        val config = configStore.load() ?: return null
+        // Tier 1 alimenta o Tier 0: um pedido ja resolvido para uma unica consulta
+        // segura re-executa local, sem LLM e sem precisar de config. Dado sempre
+        // fresco (re-executa a tool), nunca uma resposta velha.
+        servedFromCache(transcript)?.let { return it }
+
+        val config = loadConfig() ?: return null
 
         val messages = mutableListOf(
             LlmMessage(LlmRole.SYSTEM, systemPrompt(clock())),
             LlmMessage(LlmRole.USER, transcript),
         )
+        // Chamadas feitas nesta volta, para decidir o que vale cachear ao fim.
+        val executed = mutableListOf<CachedPlan>()
 
         repeat(maxSteps) {
             val response = llmClient
@@ -66,7 +74,9 @@ class AssistantBrain(
                 .getOrElse { return null }
 
             if (response.toolCalls.isEmpty()) {
-                return response.content?.trim()?.takeIf { it.isNotEmpty() }
+                val reply = response.content?.trim()?.takeIf { it.isNotEmpty() }
+                if (reply != null) rememberIfCacheable(transcript, executed)
+                return reply
             }
 
             // Registra o turno do assistant (com os pedidos de ferramenta) e, em
@@ -84,6 +94,7 @@ class AssistantBrain(
                     else -> runCatching { tool.execute(call.argumentsJson) }
                         .getOrElse { "Erro ao executar '${call.name}': ${it.message}" }
                 }
+                executed += CachedPlan(call.name, call.argumentsJson)
                 messages += LlmMessage(
                     role = LlmRole.TOOL,
                     content = observation,
@@ -95,6 +106,22 @@ class AssistantBrain(
 
         // Estourou o teto de passos sem uma resposta final.
         return null
+    }
+
+    // Hit de cache: so planos de uma unica tool [cacheable]. Re-executa e fala a
+    // observacao direto. Null = miss ou a tool falhou (cai no fluxo normal).
+    private suspend fun servedFromCache(transcript: String): String? {
+        val plan = cache.get(transcript) ?: return null
+        val tool = toolsByName[plan.toolName]?.takeIf { it.cacheable } ?: return null
+        return runCatching { tool.execute(plan.argumentsJson) }.getOrNull()
+    }
+
+    // Guarda no cache so quando a volta resolveu numa unica tool cacheavel — nada
+    // com data, id ou escrita entra aqui.
+    private fun rememberIfCacheable(transcript: String, executed: List<CachedPlan>) {
+        val only = executed.singleOrNull() ?: return
+        val tool = toolsByName[only.toolName] ?: return
+        if (tool.cacheable) cache.put(transcript, only)
     }
 
     // Acao destrutiva: pede confirmacao antes de executar. Sem confirmar, nao toca
