@@ -33,6 +33,7 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.ui.Alignment
+import androidx.compose.ui.BiasAlignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.graphics.vector.ImageVector
@@ -136,12 +137,13 @@ fun HomeContent(
             modifier = Modifier.align(Alignment.BottomStart),
         )
 
-        // Simbolo de voz na direita, centrado na vertical: ocupa o espaco vazio
-        // abaixo do clima, em contraponto ao relogio (que fica a esquerda).
+        // Simbolo de voz centrado no espaco vazio da direita (entre o relogio, a
+        // esquerda, e a borda): vies horizontal entre o centro e a ponta, e
+        // centrado na vertical, abaixo do clima.
         VoiceMicButton(
             state = voiceState,
             onClick = onMicTap,
-            modifier = Modifier.align(Alignment.CenterEnd),
+            modifier = Modifier.align(BiasAlignment(horizontalBias = 0.55f, verticalBias = 0f)),
         )
     }
 }

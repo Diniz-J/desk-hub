@@ -104,7 +104,8 @@ fun VoiceMicButton(
             if (s <= 0f) return@forEachIndexed
             val degrees = phase * c.rotationMul * (180f / PI_F)
             withTransform({
-                translate(cx + maxR * c.offsetX, cy + maxR * c.offsetY)
+                // Mesmo centro para os tres (concentricos); so a rotacao difere.
+                translate(cx, cy)
                 rotate(degrees, pivot = Offset.Zero)
                 scale(s, s, pivot = Offset.Zero)
             }) {
@@ -120,8 +121,8 @@ fun VoiceMicButton(
 }
 
 /**
- * Parametros de um contorno. Lobulos (~6), fases e offsets diferentes dao a cada
- * um uma forma propria, sem parecerem circulos concentricos perfeitos.
+ * Parametros de um contorno. Concentricos (mesmo centro); lobulos (~6), fases e
+ * velocidades de rotacao diferentes dao vida sem deslocar do centro.
  */
 private data class Contour(
     val radiusFactor: Float,
@@ -130,14 +131,12 @@ private data class Contour(
     val phase: Float,
     val rotationMul: Float,
     val breatheMul: Float,
-    val offsetX: Float,
-    val offsetY: Float,
 )
 
 private val CONTOURS = listOf(
-    Contour(1.00f, 6, 0.060f, 0.0f, 1.00f, 1.6f, 0.015f, -0.010f),
-    Contour(0.78f, 5, 0.085f, 1.2f, -0.68f, 2.0f, -0.020f, 0.015f),
-    Contour(0.56f, 6, 0.070f, 2.4f, 0.50f, 2.4f, 0.010f, 0.022f),
+    Contour(1.00f, 6, 0.060f, 0.0f, 1.00f, 1.6f),
+    Contour(0.78f, 5, 0.085f, 1.2f, -0.68f, 2.0f),
+    Contour(0.56f, 6, 0.070f, 2.4f, 0.50f, 2.4f),
 )
 
 private const val BASE_SPEED = 0.20f // rad/s em repouso
