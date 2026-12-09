@@ -37,6 +37,8 @@ import com.deskhub.app.data.weather.GeocodingApi
 import com.deskhub.app.features.voice.IntentExecutor
 import com.deskhub.app.features.voice.RuleIntentParser
 import com.deskhub.app.features.voice.VoiceAssistantViewModel
+import com.deskhub.app.features.voice.llm.AssistantBrain
+import com.deskhub.app.features.voice.llm.defaultVoiceTools
 import com.deskhub.app.data.weather.WeatherApi
 import com.deskhub.app.data.weather.WeatherRepositoryImpl
 import com.deskhub.app.domain.repository.CalendarRepository
@@ -148,14 +150,28 @@ class ServiceLocator(context: Context) {
     val weatherRepository: WeatherRepository =
         WeatherRepositoryImpl(weatherApi, geocodingApi, database.weatherDao(), json)
 
-    // Voz (Fase 1): STT/TTS do Android + parser/executor puros por cima dos
-    // repositories existentes. Sem backend.
-    val voiceAssistantFactory: VoiceAssistantViewModel.Factory = VoiceAssistantViewModel.Factory(
-        speechInput = AndroidSpeechInput(appContext),
-        speechOutput = AndroidSpeechOutput(appContext),
-        parser = RuleIntentParser(),
-        executor = IntentExecutor(eventRepository, taskRepository, noteRepository, weatherRepository),
-    )
+    // Voz: STT/TTS do Android + Tier 0 (parser/executor por regra, offline) e o
+    // cerebro LLM (Tier 1) por cima dos mesmos repositories. Lazy porque referencia
+    // o llmClient/assistantConfigStore declarados adiante e para nao montar nada no
+    // cold start — so quando a Home pede o microfone.
+    val voiceAssistantFactory: VoiceAssistantViewModel.Factory by lazy {
+        VoiceAssistantViewModel.Factory(
+            speechInput = AndroidSpeechInput(appContext),
+            speechOutput = AndroidSpeechOutput(appContext),
+            parser = RuleIntentParser(),
+            executor = IntentExecutor(eventRepository, taskRepository, noteRepository, weatherRepository),
+            brain = AssistantBrain(
+                llmClient = llmClient,
+                configStore = assistantConfigStore,
+                tools = defaultVoiceTools(
+                    eventRepository,
+                    taskRepository,
+                    noteRepository,
+                    weatherRepository,
+                ),
+            ),
+        )
+    }
 
     // Spotify. Dois Retrofit: o de auth (accounts.spotify.com) nao leva
     // interceptor, para o refresh nao recair sobre si mesmo; o da Web API leva

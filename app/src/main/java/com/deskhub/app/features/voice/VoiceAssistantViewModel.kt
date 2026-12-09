@@ -3,6 +3,7 @@ package com.deskhub.app.features.voice
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.viewModelScope
+import com.deskhub.app.features.voice.llm.VoiceBrain
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -22,6 +23,9 @@ class VoiceAssistantViewModel(
     private val speechOutput: SpeechOutput,
     private val parser: IntentParser,
     private val executor: IntentExecutor,
+    // Cerebro LLM (Tier 1). Default no-op: quando nao ha config BYOK, ou em testes
+    // do Tier 0, o fluxo cai no "nao entendi" da Fase 1 sem tocar na rede.
+    private val brain: VoiceBrain = VoiceBrain { null },
     private val now: () -> LocalDateTime = { LocalDateTime.now() },
 ) : ViewModel() {
 
@@ -48,8 +52,15 @@ class VoiceAssistantViewModel(
                 return
             }
             _state.value = VoiceState.THINKING
+            // Cascata: Tier 0 (parser por regra) resolve o que reconhece — barato e
+            // offline. So escala pro cerebro LLM quando cai em Unknown; se o cerebro
+            // estiver indisponivel (sem config/rede), volta ao "nao entendi" da Fase 1.
             val intent = parser.parse(transcript, now())
-            val message = executor.execute(intent)
+            val message = if (intent is VoiceIntent.Unknown) {
+                brain.handle(transcript) ?: executor.execute(intent)
+            } else {
+                executor.execute(intent)
+            }
             _lastMessage.value = message
             _state.value = VoiceState.SPEAKING
             speechOutput.speak(message)
@@ -66,9 +77,10 @@ class VoiceAssistantViewModel(
         private val speechOutput: SpeechOutput,
         private val parser: IntentParser,
         private val executor: IntentExecutor,
+        private val brain: VoiceBrain,
     ) : ViewModelProvider.Factory {
         @Suppress("UNCHECKED_CAST")
         override fun <T : ViewModel> create(modelClass: Class<T>): T =
-            VoiceAssistantViewModel(speechInput, speechOutput, parser, executor) as T
+            VoiceAssistantViewModel(speechInput, speechOutput, parser, executor, brain) as T
     }
 }
