@@ -35,6 +35,7 @@ import com.deskhub.app.data.spotify.SpotifyTokenStore
 import com.deskhub.app.data.voice.AndroidSpeechInput
 import com.deskhub.app.data.voice.AndroidSpeechOutput
 import com.deskhub.app.data.voice.RemoteSpeechOutput
+import com.deskhub.app.data.voice.VoskWakeWordDetector
 import com.deskhub.app.data.weather.GeocodingApi
 import com.deskhub.app.features.voice.IntentExecutor
 import com.deskhub.app.features.voice.RuleIntentParser
@@ -54,6 +55,7 @@ import com.deskhub.app.domain.spotify.SpotifyRepository
 import com.deskhub.app.domain.weather.WeatherRepository
 import com.deskhub.app.features.voice.llm.LlmClient
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.runBlocking
 import kotlinx.serialization.json.Json
 import okhttp3.MediaType.Companion.toMediaType
 import okhttp3.OkHttpClient
@@ -186,6 +188,13 @@ class ServiceLocator(context: Context) {
                     AssistantPersona(userName = prefs.userName, assistantName = prefs.assistantName)
                 },
                 cache = InMemoryIntentCache(),
+            ),
+            // Wake word real: Vosk offline, modelo PT baixado no 1o uso. A frase vem das
+            // preferencias do board (vazia cai no padrao do detector).
+            wakeDetector = VoskWakeWordDetector(
+                context = appContext,
+                okHttp = llmOkHttp,
+                phrase = { runBlocking { preferencesRepository.assistantPreferences.first().wakeWord } },
             ),
         )
     }

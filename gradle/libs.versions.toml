@@ -31,6 +31,10 @@ securityCrypto = "1.1.0"
 # Google (autorizacao de escopos do Calendar via Google Identity Services)
 playServicesAuth = "21.3.0"
 
+# Wake word on-device (reconhecimento offline). jna no formato aar traz as .so nativas.
+vosk = "0.3.47"
+jna = "5.13.0"
+
 # Testing
 junit = "4.13.2"
 kotlinxCoroutines = "1.8.1"
@@ -75,6 +79,10 @@ coil-compose = { group = "io.coil-kt", name = "coil-compose", version.ref = "coi
 
 # Tokens do Spotify cifrados em repouso (Android Keystore)
 androidx-security-crypto = { group = "androidx.security", name = "security-crypto", version.ref = "securityCrypto" }
+
+# Wake word on-device (Vosk) + JNA (puxado como aar para carregar as libs nativas)
+vosk-android = { group = "com.alphacephei", name = "vosk-android", version.ref = "vosk" }
+jna = { group = "net.java.dev.jna", name = "jna", version.ref = "jna" }
 
 junit = { group = "junit", name = "junit", version.ref = "junit" }
 kotlinx-coroutines-test = { group = "org.jetbrains.kotlinx", name = "kotlinx-coroutines-test", version.ref = "kotlinxCoroutines" }
