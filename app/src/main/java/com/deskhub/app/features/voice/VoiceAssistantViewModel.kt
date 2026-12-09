@@ -53,18 +53,40 @@ class VoiceAssistantViewModel(
 
     private var confirmationDeferred: CompletableDeferred<Boolean>? = null
 
-    // Ponte do loop de tool-calling para o dialog: publica o pedido e suspende ate o
-    // toque do usuario. Um ciclo por vez (onMicTap ignora toques enquanto ocupado),
-    // entao um unico deferred basta.
+    // Ponte do loop de tool-calling para o dialog: publica o pedido e suspende ate a
+    // decisao do usuario. Um ciclo por vez (onMicTap ignora toques enquanto ocupado),
+    // entao um unico deferred basta. Em paralelo ao dialog, escuta um "sim/nao"
+    // falado (hands-free); o que vier primeiro — voz ou toque — resolve.
     private val confirmationGate = ConfirmationGate { request ->
         val deferred = CompletableDeferred<Boolean>()
         confirmationDeferred = deferred
         _pendingConfirmation.value = request
+        val spoken = viewModelScope.launch { listenForSpokenConfirmation(request, deferred) }
         try {
             deferred.await()
         } finally {
+            spoken.cancel()
             _pendingConfirmation.value = null
             confirmationDeferred = null
+        }
+    }
+
+    // Fala a pergunta de confirmacao e escuta uma resposta curta "sim/nao". Resolve o
+    // [deferred] so quando entende claramente; caso contrario para e deixa o dialog
+    // (toque) decidir. Falha de STT/TTS e silenciosa — nunca prende a confirmacao.
+    private suspend fun listenForSpokenConfirmation(
+        request: ConfirmationRequest,
+        deferred: CompletableDeferred<Boolean>,
+    ) {
+        runCatching {
+            speechOutput.speak(request.message)
+            repeat(MAX_CONFIRM_LISTENS) {
+                val answer = speechInput.listen()?.let { parseYesNo(it) }
+                if (answer != null) {
+                    deferred.complete(answer)
+                    return
+                }
+            }
         }
     }
 
@@ -149,5 +171,7 @@ class VoiceAssistantViewModel(
         const val HISTORY_TIMEOUT_S = 90L
         // Teto do historico (turnos de texto): ~4 trocas usuario/assistente.
         const val MAX_HISTORY_TURNS = 8
+        // Tentativas de ouvir o "sim/nao" falado antes de deixar so o dialog decidir.
+        const val MAX_CONFIRM_LISTENS = 2
     }
 }
