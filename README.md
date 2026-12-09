@@ -253,8 +253,6 @@ requests and issues.
 
 Desk Hub is released under the [MIT License](LICENSE).
 
-Bundled third-party assets keep their own licenses, included under
-[`app/licenses/`](app/licenses/):
-
-- **Meteocons** weather icons — MIT License
-- **Rubik** font — SIL Open Font License 1.1
+The bundled **Rubik** font keeps its own license (SIL Open Font License 1.1),
+included under [`app/licenses/`](app/licenses/). The weather icons are original
+vector drawables shipped under the project's MIT license.
