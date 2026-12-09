@@ -27,6 +27,7 @@ import com.deskhub.app.features.home.HomeUiState
 import com.deskhub.app.features.notes.NotesContent
 import com.deskhub.app.features.notes.NotesUiState
 import com.deskhub.app.domain.calendar.CalendarConnection
+import com.deskhub.app.features.settings.AssistantUiState
 import com.deskhub.app.features.settings.CalendarUiState
 import com.deskhub.app.features.settings.SettingsContent
 import com.deskhub.app.features.settings.WeatherLocationUiState
@@ -187,6 +188,14 @@ class ScreenshotTest {
             onSyncNow = {},
             onKeepLocal = {},
             onKeepGoogle = {},
+            assistant = AssistantUiState(),
+            onAssistantBaseUrlChange = {},
+            onAssistantApiKeyChange = {},
+            onAssistantModelChange = {},
+            onApplyAssistantPreset = {},
+            onSaveAssistant = {},
+            onTestAssistant = {},
+            onClearAssistant = {},
             calendars = listOf(
                 Calendar(
                     id = "primary",
@@ -221,6 +230,14 @@ class ScreenshotTest {
             onSyncNow = {},
             onKeepLocal = {},
             onKeepGoogle = {},
+            assistant = AssistantUiState(),
+            onAssistantBaseUrlChange = {},
+            onAssistantApiKeyChange = {},
+            onAssistantModelChange = {},
+            onApplyAssistantPreset = {},
+            onSaveAssistant = {},
+            onTestAssistant = {},
+            onClearAssistant = {},
             calendars = emptyList(),
             onToggleCalendar = { _, _ -> },
         )

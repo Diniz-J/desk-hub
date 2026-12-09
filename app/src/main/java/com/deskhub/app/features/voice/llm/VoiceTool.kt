@@ -1,0 +1,18 @@
+package com.deskhub.app.features.voice.llm
+
+/**
+ * Uma ferramenta que o modelo pode chamar: uma operacao tipada sobre os
+ * repositories do DeskHub. [spec] e o que o modelo le (nome, descricao, schema
+ * dos argumentos); [execute] roda a operacao e devolve uma observacao em texto
+ * que volta pro modelo compor a resposta.
+ *
+ * [destructive] marca as que precisam de confirmacao antes de executar (fatia 3);
+ * na fatia 2 todas sao false.
+ */
+interface VoiceTool {
+    val spec: LlmToolSpec
+    val destructive: Boolean get() = false
+
+    /** Executa a ferramenta. [argumentsJson] e o JSON de argumentos que o modelo mandou. */
+    suspend fun execute(argumentsJson: String): String
+}

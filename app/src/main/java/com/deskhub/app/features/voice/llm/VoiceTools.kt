@@ -1,0 +1,383 @@
+package com.deskhub.app.features.voice.llm
+
+import com.deskhub.app.domain.model.CalendarEvent
+import com.deskhub.app.domain.model.Note
+import com.deskhub.app.domain.model.Task
+import com.deskhub.app.domain.repository.EventRepository
+import com.deskhub.app.domain.repository.NoteRepository
+import com.deskhub.app.domain.repository.TaskRepository
+import com.deskhub.app.domain.weather.WeatherCondition
+import com.deskhub.app.domain.weather.WeatherRepository
+import kotlinx.coroutines.flow.first
+import kotlinx.serialization.Serializable
+import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.add
+import kotlinx.serialization.json.buildJsonObject
+import kotlinx.serialization.json.put
+import kotlinx.serialization.json.putJsonArray
+import java.time.Instant
+import java.time.LocalDate
+import java.time.LocalDateTime
+import java.time.ZoneId
+import java.time.format.DateTimeFormatter
+import java.util.Locale
+import kotlin.math.roundToInt
+
+/**
+ * Catalogo de ferramentas nao-destrutivas da fatia 2: criar e consultar agenda,
+ * tarefas, notas e clima. Cada tool fala direto com os repositories existentes e
+ * devolve uma observacao curta em PT-BR para o modelo compor a resposta.
+ *
+ * As datas/horarios chegam do modelo em ISO-8601 local (o system prompt instrui
+ * assim); o fuso [zone] converte para [Instant], que e como os repositories
+ * guardam.
+ */
+fun defaultVoiceTools(
+    eventRepository: EventRepository,
+    taskRepository: TaskRepository,
+    noteRepository: NoteRepository,
+    weatherRepository: WeatherRepository,
+    zone: ZoneId = ZoneId.systemDefault(),
+    now: () -> Instant = Instant::now,
+): List<VoiceTool> = listOf(
+    CreateEventTool(eventRepository, zone),
+    QueryAgendaTool(eventRepository, zone, now),
+    CreateTaskTool(taskRepository, zone, now),
+    QueryTasksTool(taskRepository, zone),
+    CompleteTaskTool(taskRepository),
+    CreateNoteTool(noteRepository, now),
+    QueryNotesTool(noteRepository),
+    QueryWeatherTool(weatherRepository),
+)
+
+// Parser dos argumentos: tolerante a chaves extras e a JSON "solto" de alguns modelos.
+private val argsJson = Json { ignoreUnknownKeys = true; isLenient = true }
+
+private inline fun <reified T> parseArgs(raw: String, fallback: () -> T): T =
+    raw.takeIf { it.isNotBlank() }?.let {
+        runCatching { argsJson.decodeFromString<T>(it) }.getOrNull()
+    } ?: fallback()
+
+// --- Agenda ---
+
+private class CreateEventTool(
+    private val events: EventRepository,
+    private val zone: ZoneId,
+) : VoiceTool {
+    @Serializable private data class Args(val title: String = "", val start: String = "", val end: String? = null)
+
+    override val spec = LlmToolSpec(
+        name = "create_event",
+        description = "Cria um evento na agenda.",
+        parametersSchema = objectSchema(
+            required = listOf("title", "start"),
+            properties = mapOf(
+                "title" to stringProp("Titulo do evento."),
+                "start" to stringProp("Inicio em ISO-8601 local, ex. 2026-12-10T15:00."),
+                "end" to stringProp("Fim opcional em ISO-8601 local; default inicio + 1 hora."),
+            ),
+        ),
+    )
+
+    override suspend fun execute(argumentsJson: String): String {
+        val args = parseArgs(argumentsJson) { Args() }
+        if (args.title.isBlank() || args.start.isBlank()) return "Erro: titulo e inicio sao obrigatorios."
+        val start = parseLocalDateTime(args.start) ?: return "Erro: inicio invalido '${args.start}'."
+        val end = args.end?.let { parseLocalDateTime(it) } ?: start.plusHours(1)
+        events.upsert(
+            CalendarEvent(
+                title = args.title,
+                startAt = start.atZone(zone).toInstant(),
+                endAt = end.atZone(zone).toInstant(),
+                timeZone = zone.id,
+                isAllDay = false,
+            ),
+        )
+        return "Evento criado: '${args.title}' em ${spokenDateTime(start)}."
+    }
+}
+
+private class QueryAgendaTool(
+    private val events: EventRepository,
+    private val zone: ZoneId,
+    private val now: () -> Instant,
+) : VoiceTool {
+    @Serializable private data class Args(val scope: String = "next")
+
+    override val spec = LlmToolSpec(
+        name = "query_agenda",
+        description = "Consulta os eventos da agenda.",
+        parametersSchema = objectSchema(
+            required = emptyList(),
+            properties = mapOf(
+                "scope" to enumProp(
+                    "Recorte: 'next' (proximo), 'today' (hoje) ou 'week' (7 dias).",
+                    listOf("next", "today", "week"),
+                ),
+            ),
+        ),
+    )
+
+    override suspend fun execute(argumentsJson: String): String {
+        val scope = parseArgs(argumentsJson) { Args() }.scope.lowercase()
+        val from = now()
+        return when (scope) {
+            "today" -> {
+                val today = from.atZone(zone).toLocalDate()
+                val list = events.observeInRange(
+                    today.atStartOfDay(zone).toInstant(),
+                    today.plusDays(1).atStartOfDay(zone).toInstant(),
+                ).first()
+                formatEvents(list, "hoje")
+            }
+            "week" -> {
+                val to = from.atZone(zone).toLocalDate().plusDays(7).atStartOfDay(zone).toInstant()
+                formatEvents(events.observeInRange(from, to).first(), "nos proximos 7 dias")
+            }
+            else -> {
+                val next = events.observeUpcoming(from).first().firstOrNull()
+                    ?: return "Nenhum evento proximo."
+                "Proximo evento: '${next.title}' em ${spokenDateTime(next.startAt.atZone(zone).toLocalDateTime())}."
+            }
+        }
+    }
+
+    private fun formatEvents(list: List<CalendarEvent>, suffix: String): String =
+        if (list.isEmpty()) {
+            "Nenhum evento $suffix."
+        } else {
+            "Eventos $suffix: " + list.joinToString("; ") {
+                "'${it.title}' em ${spokenDateTime(it.startAt.atZone(zone).toLocalDateTime())}"
+            } + "."
+        }
+}
+
+// --- Tarefas ---
+
+private class CreateTaskTool(
+    private val tasks: TaskRepository,
+    private val zone: ZoneId,
+    private val now: () -> Instant,
+) : VoiceTool {
+    @Serializable private data class Args(val title: String = "", val due_date: String? = null)
+
+    override val spec = LlmToolSpec(
+        name = "create_task",
+        description = "Cria uma tarefa, com prazo opcional.",
+        parametersSchema = objectSchema(
+            required = listOf("title"),
+            properties = mapOf(
+                "title" to stringProp("Titulo da tarefa."),
+                "due_date" to stringProp("Prazo opcional em ISO-8601 local (so a data), ex. 2026-12-10."),
+            ),
+        ),
+    )
+
+    override suspend fun execute(argumentsJson: String): String {
+        val args = parseArgs(argumentsJson) { Args() }
+        if (args.title.isBlank()) return "Erro: titulo e obrigatorio."
+        val due = args.due_date?.let { parseLocalDate(it) }
+        if (args.due_date != null && due == null) return "Erro: prazo invalido '${args.due_date}'."
+        val instant = now()
+        tasks.upsert(
+            Task(
+                title = args.title,
+                dueDate = due?.atStartOfDay(zone)?.toInstant(),
+                createdAt = instant,
+                updatedAt = instant,
+            ),
+        )
+        val prazo = due?.let { " com prazo em ${spokenDate(it)}" } ?: ""
+        return "Tarefa criada: '${args.title}'$prazo."
+    }
+}
+
+private class QueryTasksTool(
+    private val tasks: TaskRepository,
+    private val zone: ZoneId,
+) : VoiceTool {
+    override val spec = LlmToolSpec(
+        name = "query_tasks",
+        description = "Lista as tarefas pendentes, com seus ids.",
+        parametersSchema = objectSchema(required = emptyList(), properties = emptyMap()),
+    )
+
+    override suspend fun execute(argumentsJson: String): String {
+        val pending = tasks.observePending().first()
+        if (pending.isEmpty()) return "Nenhuma tarefa pendente."
+        return "Tarefas pendentes: " + pending.joinToString("; ") { task ->
+            val prazo = task.dueDate?.let { " (vence ${spokenDate(it.atZone(zone).toLocalDate())})" } ?: ""
+            "[id=${task.id}] ${task.title}$prazo"
+        } + "."
+    }
+}
+
+private class CompleteTaskTool(
+    private val tasks: TaskRepository,
+) : VoiceTool {
+    @Serializable private data class Args(val task_id: Long = -1L)
+
+    override val spec = LlmToolSpec(
+        name = "complete_task",
+        description = "Marca uma tarefa como concluida pelo id (use query_tasks antes para achar o id).",
+        parametersSchema = objectSchema(
+            required = listOf("task_id"),
+            properties = mapOf("task_id" to integerProp("Id da tarefa a concluir.")),
+        ),
+    )
+
+    override suspend fun execute(argumentsJson: String): String {
+        val id = parseArgs(argumentsJson) { Args() }.task_id
+        if (id <= 0L) return "Erro: id de tarefa invalido."
+        tasks.setCompleted(id, true)
+        return "Tarefa $id marcada como concluida."
+    }
+}
+
+// --- Notas ---
+
+private class CreateNoteTool(
+    private val notes: NoteRepository,
+    private val now: () -> Instant,
+) : VoiceTool {
+    @Serializable private data class Args(val text: String = "")
+
+    override val spec = LlmToolSpec(
+        name = "create_note",
+        description = "Cria uma nota de texto livre.",
+        parametersSchema = objectSchema(
+            required = listOf("text"),
+            properties = mapOf("text" to stringProp("Conteudo da nota.")),
+        ),
+    )
+
+    override suspend fun execute(argumentsJson: String): String {
+        val text = parseArgs(argumentsJson) { Args() }.text
+        if (text.isBlank()) return "Erro: a nota esta vazia."
+        val instant = now()
+        notes.upsert(Note(content = text, createdAt = instant, updatedAt = instant))
+        return "Nota salva."
+    }
+}
+
+private class QueryNotesTool(
+    private val notes: NoteRepository,
+) : VoiceTool {
+    override val spec = LlmToolSpec(
+        name = "query_notes",
+        description = "Lista as notas mais recentes, com seus ids.",
+        parametersSchema = objectSchema(required = emptyList(), properties = emptyMap()),
+    )
+
+    override suspend fun execute(argumentsJson: String): String {
+        val all = notes.observeAll().first().take(MAX_NOTES)
+        if (all.isEmpty()) return "Nenhuma nota salva."
+        return "Notas: " + all.joinToString("; ") { note ->
+            val label = note.title?.takeIf { it.isNotBlank() } ?: note.content.take(60)
+            "[id=${note.id}] $label"
+        } + "."
+    }
+
+    private companion object { const val MAX_NOTES = 10 }
+}
+
+// --- Clima ---
+
+private class QueryWeatherTool(
+    private val weather: WeatherRepository,
+) : VoiceTool {
+    @Serializable private data class Args(val scope: String = "now")
+
+    override val spec = LlmToolSpec(
+        name = "query_weather",
+        description = "Consulta o clima da cidade configurada.",
+        parametersSchema = objectSchema(
+            required = emptyList(),
+            properties = mapOf(
+                "scope" to enumProp("Recorte: 'now' (agora) ou 'today' (hoje).", listOf("now", "today")),
+            ),
+        ),
+    )
+
+    override suspend fun execute(argumentsJson: String): String {
+        val scope = parseArgs(argumentsJson) { Args() }.scope.lowercase()
+        val location = weather.getSelectedLocation() ?: return "Nenhuma cidade configurada para o clima."
+        val data = weather.getWeather(location).getOrNull() ?: return "Nao consegui consultar o clima agora."
+        val cidade = location.name
+        return if (scope == "today") {
+            data.daily.firstOrNull()?.let {
+                "Hoje em $cidade: maxima ${it.temperatureMax.roundToInt()} graus, " +
+                    "minima ${it.temperatureMin.roundToInt()}, ${conditionLabel(it.condition)}."
+            } ?: currentWeather(cidade, data.current.temperature, data.current.apparentTemperature, data.current.condition)
+        } else {
+            currentWeather(cidade, data.current.temperature, data.current.apparentTemperature, data.current.condition)
+        }
+    }
+
+    private fun currentWeather(cidade: String, temp: Double, apparent: Double, condition: WeatherCondition): String =
+        "Agora em $cidade: ${temp.roundToInt()} graus, ${conditionLabel(condition)}, sensacao ${apparent.roundToInt()}."
+}
+
+// --- Helpers de schema ---
+
+private fun objectSchema(required: List<String>, properties: Map<String, JsonObject>): JsonObject =
+    buildJsonObject {
+        put("type", "object")
+        put("properties", JsonObject(properties))
+        putJsonArray("required") { required.forEach { add(it) } }
+    }
+
+private fun stringProp(description: String): JsonObject = buildJsonObject {
+    put("type", "string")
+    put("description", description)
+}
+
+private fun integerProp(description: String): JsonObject = buildJsonObject {
+    put("type", "integer")
+    put("description", description)
+}
+
+private fun enumProp(description: String, values: List<String>): JsonObject = buildJsonObject {
+    put("type", "string")
+    put("description", description)
+    putJsonArray("enum") { values.forEach { add(it) } }
+}
+
+// --- Helpers de data/hora ---
+
+private val PT = Locale("pt", "BR")
+private val TIME_FMT: DateTimeFormatter = DateTimeFormatter.ofPattern("HH:mm", PT)
+private val DATE_FMT: DateTimeFormatter = DateTimeFormatter.ofPattern("EEEE, d 'de' MMMM", PT)
+
+private fun parseLocalDateTime(raw: String): LocalDateTime? =
+    runCatching { LocalDateTime.parse(raw.trim()) }.getOrNull()
+
+private fun parseLocalDate(raw: String): LocalDate? =
+    runCatching { LocalDate.parse(raw.trim()) }.getOrNull()
+
+private fun spokenDateTime(dt: LocalDateTime): String =
+    "${spokenDate(dt.toLocalDate())} as ${dt.format(TIME_FMT)}"
+
+private fun spokenDate(date: LocalDate): String {
+    val today = LocalDate.now()
+    return when (date) {
+        today -> "hoje"
+        today.plusDays(1) -> "amanha"
+        else -> date.format(DATE_FMT)
+    }
+}
+
+private fun conditionLabel(condition: WeatherCondition): String = when (condition) {
+    WeatherCondition.CLEAR -> "ceu limpo"
+    WeatherCondition.MAINLY_CLEAR -> "predominantemente limpo"
+    WeatherCondition.PARTLY_CLOUDY -> "parcialmente nublado"
+    WeatherCondition.OVERCAST -> "nublado"
+    WeatherCondition.FOG -> "neblina"
+    WeatherCondition.DRIZZLE, WeatherCondition.FREEZING_DRIZZLE -> "garoa"
+    WeatherCondition.RAIN, WeatherCondition.FREEZING_RAIN -> "chuva"
+    WeatherCondition.RAIN_SHOWERS -> "pancadas de chuva"
+    WeatherCondition.SNOW, WeatherCondition.SNOW_SHOWERS -> "neve"
+    WeatherCondition.THUNDERSTORM, WeatherCondition.THUNDERSTORM_HAIL -> "tempestade"
+    WeatherCondition.UNKNOWN -> "condicao indefinida"
+}
