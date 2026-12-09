@@ -34,10 +34,15 @@ import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.unit.dp
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import androidx.lifecycle.viewmodel.compose.viewModel
+import com.deskhub.app.core.design.ConfirmDialog
 import com.deskhub.app.core.design.DeskHubTheme
 import com.deskhub.app.core.navigation.DeskHubDestination
 import com.deskhub.app.di.ServiceLocator
 import com.deskhub.app.features.agenda.AgendaScreen
+import com.deskhub.app.features.assistant.AssistantScreen
+import com.deskhub.app.features.voice.VoiceAssistantViewModel
 import com.deskhub.app.features.home.HomeScreen
 import com.deskhub.app.features.notes.NotesScreen
 import com.deskhub.app.features.settings.SettingsScreen
@@ -120,6 +125,7 @@ fun AppScaffold(serviceLocator: ServiceLocator, modifier: Modifier = Modifier) {
             userScrollEnabled = awake,
         ) { page ->
             when (destinations[page]) {
+                DeskHubDestination.Assistant -> AssistantScreen(serviceLocator)
                 DeskHubDestination.Home ->
                     HomeScreen(serviceLocator, voiceButtonVisible = voiceVisible && tapToTalkEnabled)
                 DeskHubDestination.Weather -> WeatherScreen(serviceLocator)
@@ -138,6 +144,21 @@ fun AppScaffold(serviceLocator: ServiceLocator, modifier: Modifier = Modifier) {
                 scope.launch { pagerState.animateScrollToPage(index) }
             },
             modifier = Modifier.alpha(indicatorAlpha),
+        )
+    }
+
+    // Confirmacao de acao destrutiva do cerebro de voz, no nivel do scaffold: o
+    // pedido pode vir da Home ou do board do assistente, entao o dialog vive aqui
+    // (instancia unica do voice VM, compartilhada por todas as paginas).
+    val voiceVm: VoiceAssistantViewModel = viewModel(factory = serviceLocator.voiceAssistantFactory)
+    val pendingConfirmation by voiceVm.pendingConfirmation.collectAsStateWithLifecycle()
+    pendingConfirmation?.let { request ->
+        ConfirmDialog(
+            title = request.title,
+            message = request.message,
+            confirmLabel = request.confirmLabel,
+            onConfirm = { voiceVm.onConfirmationResult(true) },
+            onDismiss = { voiceVm.onConfirmationResult(false) },
         )
     }
 }

@@ -46,6 +46,10 @@ class VoiceAssistantViewModel(
     private val _lastMessage = MutableStateFlow<String?>(null)
     val lastMessage: StateFlow<String?> = _lastMessage.asStateFlow()
 
+    // Ultimo pedido reconhecido (o transcript), para o board do assistente mostrar.
+    private val _lastCommand = MutableStateFlow<String?>(null)
+    val lastCommand: StateFlow<String?> = _lastCommand.asStateFlow()
+
     // Pedido de confirmacao em aberto (acao destrutiva aguardando o usuario). A Home
     // observa isto e mostra o ConfirmDialog; a resposta volta por [onConfirmationResult].
     private val _pendingConfirmation = MutableStateFlow<ConfirmationRequest?>(null)
@@ -127,6 +131,7 @@ class VoiceAssistantViewModel(
                 _state.value = VoiceState.IDLE
                 return
             }
+            _lastCommand.value = transcript
             _state.value = VoiceState.THINKING
             // Cascata: Tier 0 (parser por regra) resolve o que reconhece — barato e
             // offline. So escala pro cerebro LLM quando cai em Unknown; se o cerebro

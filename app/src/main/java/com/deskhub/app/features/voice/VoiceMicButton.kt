@@ -22,6 +22,7 @@ import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.drawscope.withTransform
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import com.deskhub.app.core.design.DeskHubTheme
 import kotlin.math.PI
@@ -45,6 +46,7 @@ fun VoiceMicButton(
     state: VoiceState,
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
+    diameter: Dp = 130.dp,
 ) {
     val colors = DeskHubTheme.colors
     // Uma cor da paleta por contorno; seguem a troca de fase do tema.
@@ -104,7 +106,7 @@ fun VoiceMicButton(
 
     Canvas(
         modifier = modifier
-            .size(130.dp)
+            .size(diameter)
             .clickable(
                 interactionSource = interaction,
                 indication = null,
