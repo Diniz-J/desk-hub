@@ -26,6 +26,9 @@ import com.deskhub.app.core.design.ThemePhase
 import com.deskhub.app.core.design.colorsFor
 import com.deskhub.app.core.design.scheme
 import com.deskhub.app.core.util.ThemeSchedule
+import com.deskhub.app.di.ServiceLocator
+import com.deskhub.app.domain.weather.WeatherRepository
+import com.deskhub.app.domain.weather.localNow
 import com.deskhub.app.features.AppScaffold
 import kotlinx.coroutines.delay
 import java.time.LocalTime
@@ -44,7 +47,8 @@ class MainActivity : ComponentActivity() {
 
             KeepScreenOn(enabled = prefs.keepScreenOn)
 
-            val phase = rememberResolvedPhase(prefs)
+            val sunTimes = rememberSunTimes(serviceLocator)
+            val phase = rememberResolvedPhase(prefs, sunTimes)
             DeskHubTheme(colors = prefs.palette.scheme().colorsFor(phase)) {
                 AppScaffold(
                     serviceLocator = serviceLocator,
@@ -78,38 +82,80 @@ class MainActivity : ComponentActivity() {
     }
 }
 
+/** Nascer e por do sol de hoje, no fuso da localizacao de clima. */
+private data class SunTimes(val sunrise: LocalTime, val sunset: LocalTime)
+
 /**
  * Resolve a fase do dia ([ThemePhase]) que o app deve renderizar agora.
  * Reavalia uma vez por minuto para a virada de fase acontecer sozinha, sem o
  * usuario fazer nada. Um tick de um minuto basta para uma agenda de 24h e evita
- * a recomposicao por segundo que o relogio da Home usa.
+ * a recomposicao por segundo que o relogio da Home usa. Com [sun] disponivel a
+ * fase vem do sol real; senao, das horas fixas configuradas.
  */
 @Composable
-private fun rememberResolvedPhase(prefs: UserPreferences): ThemePhase {
-    var phase by remember { mutableStateOf(resolvePhase(prefs)) }
+private fun rememberResolvedPhase(prefs: UserPreferences, sun: SunTimes?): ThemePhase {
+    var phase by remember { mutableStateOf(resolvePhase(prefs, sun)) }
     LaunchedEffect(
         prefs.themeMode,
         prefs.dawnStartHour,
         prefs.dayStartHour,
         prefs.duskStartHour,
         prefs.nightStartHour,
+        sun,
     ) {
         while (true) {
-            phase = resolvePhase(prefs)
+            phase = resolvePhase(prefs, sun)
             delay(60_000L)
         }
     }
     return phase
 }
 
-private fun resolvePhase(prefs: UserPreferences): ThemePhase = ThemeSchedule.resolve(
-    mode = prefs.themeMode,
-    now = LocalTime.now(),
-    dawnStartHour = prefs.dawnStartHour,
-    dayStartHour = prefs.dayStartHour,
-    duskStartHour = prefs.duskStartHour,
-    nightStartHour = prefs.nightStartHour,
-)
+private fun resolvePhase(prefs: UserPreferences, sun: SunTimes?): ThemePhase =
+    if (sun != null) {
+        ThemeSchedule.resolveFromSun(prefs.themeMode, LocalTime.now(), sun.sunrise, sun.sunset)
+    } else {
+        ThemeSchedule.resolve(
+            mode = prefs.themeMode,
+            now = LocalTime.now(),
+            dawnStartHour = prefs.dawnStartHour,
+            dayStartHour = prefs.dayStartHour,
+            duskStartHour = prefs.duskStartHour,
+            nightStartHour = prefs.nightStartHour,
+        )
+    }
+
+/**
+ * Observa o nascer/por do sol da localizacao de clima selecionada e os mantem
+ * atualizados. Usa o cache offline-first do repositorio, entao nao bate rede a
+ * cada passada; reavalia a cada [SUN_REFRESH_MS] (o sol muda devagar). Null
+ * enquanto nao ha localizacao, dado ou rede: o tema cai nas horas fixas.
+ */
+@Composable
+private fun rememberSunTimes(serviceLocator: ServiceLocator): SunTimes? {
+    var sun by remember { mutableStateOf<SunTimes?>(null) }
+    LaunchedEffect(Unit) {
+        while (true) {
+            sun = loadSunTimes(serviceLocator.weatherRepository)
+            delay(SUN_REFRESH_MS)
+        }
+    }
+    return sun
+}
+
+private suspend fun loadSunTimes(weatherRepository: WeatherRepository): SunTimes? {
+    val location = weatherRepository.getSelectedLocation() ?: return null
+    val weather = weatherRepository.getWeather(location).getOrNull() ?: return null
+    val today = weather.localNow().toLocalDate()
+    // Entrada de hoje; se por algum motivo faltar, usa a primeira disponivel.
+    val day = weather.daily.firstOrNull { it.date == today } ?: weather.daily.firstOrNull() ?: return null
+    val sunrise = day.sunrise?.toLocalTime() ?: return null
+    val sunset = day.sunset?.toLocalTime() ?: return null
+    return SunTimes(sunrise, sunset)
+}
+
+// Sol muda devagar e o relogio ja re-tica de minuto em minuto; meia hora basta.
+private const val SUN_REFRESH_MS = 30 * 60 * 1000L
 
 /**
  * Honours the [UserPreferences.keepScreenOn] flag. When the dashboard is
