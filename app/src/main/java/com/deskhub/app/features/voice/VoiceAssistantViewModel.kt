@@ -10,6 +10,7 @@ import com.deskhub.app.features.voice.llm.LlmRole
 import com.deskhub.app.features.voice.llm.VoiceBrain
 import com.deskhub.app.features.voice.wakeword.NoopWakeWordDetector
 import com.deskhub.app.features.voice.wakeword.WakeWordDetector
+import com.deskhub.app.features.voice.wakeword.WakeWordStatus
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.flow.MutableStateFlow
 import java.time.Duration
@@ -42,6 +43,9 @@ class VoiceAssistantViewModel(
 
     // Se a escuta por wake word esta ligada (para retomar o detector apos cada ciclo).
     private var wakeListening = false
+
+    /** Estado da escuta por wake word (preparando/ouvindo/erro), para o board mostrar. */
+    val wakeWordStatus: StateFlow<WakeWordStatus> = wakeDetector.status
 
     // Historico multi-turno (so turnos de texto). Expira apos um tempo de silencio,
     // para "e amanha?" encadear mas uma nova conversa comecar limpa.
