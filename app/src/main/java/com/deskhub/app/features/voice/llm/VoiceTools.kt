@@ -49,6 +49,11 @@ fun defaultVoiceTools(
     CreateNoteTool(noteRepository, now),
     QueryNotesTool(noteRepository),
     QueryWeatherTool(weatherRepository),
+    // Destrutivas (fatia 3): passam pelo ConfirmDialog antes de executar.
+    UpdateEventTool(eventRepository, zone),
+    DeleteEventTool(eventRepository, zone),
+    DeleteTaskTool(taskRepository, zone),
+    DeleteNoteTool(noteRepository),
 )
 
 // Parser dos argumentos: tolerante a chaves extras e a JSON "solto" de alguns modelos.
@@ -318,6 +323,190 @@ private class QueryWeatherTool(
     private fun currentWeather(cidade: String, temp: Double, apparent: Double, condition: WeatherCondition): String =
         "Agora em $cidade: ${temp.roundToInt()} graus, ${conditionLabel(condition)}, sensacao ${apparent.roundToInt()}."
 }
+
+// --- Destrutivas (fatia 3) ---
+
+private class UpdateEventTool(
+    private val events: EventRepository,
+    private val zone: ZoneId,
+) : VoiceTool {
+    @Serializable private data class Args(
+        val event_id: Long = -1L,
+        val title: String? = null,
+        val start: String? = null,
+        val end: String? = null,
+    )
+
+    override val destructive = true
+    override val spec = LlmToolSpec(
+        name = "update_event",
+        description = "Edita um evento pelo id (use query_agenda antes para achar o id). " +
+            "Passe so os campos a mudar.",
+        parametersSchema = objectSchema(
+            required = listOf("event_id"),
+            properties = mapOf(
+                "event_id" to integerProp("Id do evento a editar."),
+                "title" to stringProp("Novo titulo (opcional)."),
+                "start" to stringProp("Novo inicio em ISO-8601 local (opcional)."),
+                "end" to stringProp("Novo fim em ISO-8601 local (opcional)."),
+            ),
+        ),
+    )
+
+    override suspend fun confirmation(argumentsJson: String): ConfirmationRequest? {
+        val args = parseArgs(argumentsJson) { Args() }
+        val event = findEvent(events, args.event_id) ?: return ConfirmationRequest(
+            title = "Edit event",
+            message = "Could not find the event to edit.",
+            confirmLabel = "OK",
+        )
+        return ConfirmationRequest(
+            title = "Edit event",
+            message = "Apply changes to \"${event.title}\"?",
+            confirmLabel = "Save",
+        )
+    }
+
+    override suspend fun execute(argumentsJson: String): String {
+        val args = parseArgs(argumentsJson) { Args() }
+        val event = findEvent(events, args.event_id)
+            ?: return "Evento ${args.event_id} nao encontrado."
+        val newStart = args.start?.let { parseLocalDateTime(it) }
+        if (args.start != null && newStart == null) return "Erro: inicio invalido '${args.start}'."
+        val newEnd = args.end?.let { parseLocalDateTime(it) }
+        if (args.end != null && newEnd == null) return "Erro: fim invalido '${args.end}'."
+
+        val startInstant = newStart?.atZone(zone)?.toInstant() ?: event.startAt
+        // Se mudou o inicio mas nao o fim, preserva a duracao original.
+        val endInstant = when {
+            newEnd != null -> newEnd.atZone(zone).toInstant()
+            newStart != null -> startInstant.plusMillis(event.endAt.toEpochMilli() - event.startAt.toEpochMilli())
+            else -> event.endAt
+        }
+        events.upsert(
+            event.copy(
+                title = args.title?.takeIf { it.isNotBlank() } ?: event.title,
+                startAt = startInstant,
+                endAt = endInstant,
+                updatedAt = Instant.now(),
+            ),
+        )
+        return "Evento '${event.title}' atualizado."
+    }
+}
+
+private class DeleteEventTool(
+    private val events: EventRepository,
+    private val zone: ZoneId,
+) : VoiceTool {
+    @Serializable private data class Args(val event_id: Long = -1L)
+
+    override val destructive = true
+    override val spec = LlmToolSpec(
+        name = "delete_event",
+        description = "Exclui um evento pelo id (use query_agenda antes para achar o id). " +
+            "Exclui apenas a ocorrencia informada.",
+        parametersSchema = objectSchema(
+            required = listOf("event_id"),
+            properties = mapOf("event_id" to integerProp("Id do evento a excluir.")),
+        ),
+    )
+
+    override suspend fun confirmation(argumentsJson: String): ConfirmationRequest {
+        val id = parseArgs(argumentsJson) { Args() }.event_id
+        val event = findEvent(events, id)
+        val label = event?.let { "\"${it.title}\" (${spokenDateTime(it.startAt.atZone(zone).toLocalDateTime())})" }
+            ?: "event #$id"
+        return ConfirmationRequest(
+            title = "Delete event",
+            message = "Delete $label?",
+            confirmLabel = "Delete",
+        )
+    }
+
+    override suspend fun execute(argumentsJson: String): String {
+        val id = parseArgs(argumentsJson) { Args() }.event_id
+        val event = findEvent(events, id) ?: return "Evento $id nao encontrado."
+        events.delete(id)
+        return "Evento '${event.title}' excluido."
+    }
+}
+
+private class DeleteTaskTool(
+    private val tasks: TaskRepository,
+    private val zone: ZoneId,
+) : VoiceTool {
+    @Serializable private data class Args(val task_id: Long = -1L)
+
+    override val destructive = true
+    override val spec = LlmToolSpec(
+        name = "delete_task",
+        description = "Exclui uma tarefa pelo id (use query_tasks antes para achar o id).",
+        parametersSchema = objectSchema(
+            required = listOf("task_id"),
+            properties = mapOf("task_id" to integerProp("Id da tarefa a excluir.")),
+        ),
+    )
+
+    override suspend fun confirmation(argumentsJson: String): ConfirmationRequest {
+        val id = parseArgs(argumentsJson) { Args() }.task_id
+        val task = tasks.observeAll().first().firstOrNull { it.id == id }
+        val label = task?.let { "\"${it.title}\"" } ?: "task #$id"
+        return ConfirmationRequest(
+            title = "Delete task",
+            message = "Delete $label?",
+            confirmLabel = "Delete",
+        )
+    }
+
+    override suspend fun execute(argumentsJson: String): String {
+        val id = parseArgs(argumentsJson) { Args() }.task_id
+        val task = tasks.observeAll().first().firstOrNull { it.id == id }
+            ?: return "Tarefa $id nao encontrada."
+        tasks.delete(id)
+        return "Tarefa '${task.title}' excluida."
+    }
+}
+
+private class DeleteNoteTool(
+    private val notes: NoteRepository,
+) : VoiceTool {
+    @Serializable private data class Args(val note_id: Long = -1L)
+
+    override val destructive = true
+    override val spec = LlmToolSpec(
+        name = "delete_note",
+        description = "Exclui uma nota pelo id (use query_notes antes para achar o id).",
+        parametersSchema = objectSchema(
+            required = listOf("note_id"),
+            properties = mapOf("note_id" to integerProp("Id da nota a excluir.")),
+        ),
+    )
+
+    override suspend fun confirmation(argumentsJson: String): ConfirmationRequest {
+        val id = parseArgs(argumentsJson) { Args() }.note_id
+        val note = notes.observeAll().first().firstOrNull { it.id == id }
+        val label = note?.let { it.title?.takeIf { t -> t.isNotBlank() } ?: it.content.take(40) }
+            ?.let { "\"$it\"" } ?: "note #$id"
+        return ConfirmationRequest(
+            title = "Delete note",
+            message = "Delete $label?",
+            confirmLabel = "Delete",
+        )
+    }
+
+    override suspend fun execute(argumentsJson: String): String {
+        val id = parseArgs(argumentsJson) { Args() }.note_id
+        val note = notes.observeAll().first().firstOrNull { it.id == id }
+            ?: return "Nota $id nao encontrada."
+        notes.delete(id)
+        return "Nota excluida."
+    }
+}
+
+// Busca um evento pelo id na lista local (os repositories nao tem get por id).
+private suspend fun findEvent(events: EventRepository, id: Long): CalendarEvent? =
+    if (id <= 0L) null else events.observeAll().first().firstOrNull { it.id == id }
 
 // --- Helpers de schema ---
 

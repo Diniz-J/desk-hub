@@ -19,8 +19,25 @@ fun interface VoiceBrain {
      * Resolve o pedido em linguagem natural e devolve a fala em PT-BR, ou null
      * quando indisponivel (sem config BYOK, falha de rede, ou o modelo nao
      * concluiu) — ai o chamador cai no fallback "nao entendi".
+     *
+     * [gate] confirma acoes destrutivas com o usuario antes de executa-las.
      */
-    suspend fun handle(transcript: String): String?
+    suspend fun handle(transcript: String, gate: ConfirmationGate): String?
+}
+
+/** Descreve uma acao destrutiva para o dialog de confirmacao. */
+data class ConfirmationRequest(
+    val title: String,
+    val message: String,
+    val confirmLabel: String,
+)
+
+/**
+ * Ponte entre o loop de tool-calling e o dialog de confirmacao da UI. [confirm]
+ * suspende ate o usuario decidir; true = confirmado, false = cancelado.
+ */
+fun interface ConfirmationGate {
+    suspend fun confirm(request: ConfirmationRequest): Boolean
 }
 
 class AssistantBrain(
@@ -35,7 +52,7 @@ class AssistantBrain(
 
     private val toolsByName = tools.associateBy { it.spec.name }
 
-    override suspend fun handle(transcript: String): String? {
+    override suspend fun handle(transcript: String, gate: ConfirmationGate): String? {
         val config = configStore.load() ?: return null
 
         val messages = mutableListOf(
@@ -61,10 +78,10 @@ class AssistantBrain(
             )
             for (call in response.toolCalls) {
                 val tool = toolsByName[call.name]
-                val observation = if (tool == null) {
-                    "Erro: ferramenta desconhecida '${call.name}'."
-                } else {
-                    runCatching { tool.execute(call.argumentsJson) }
+                val observation = when {
+                    tool == null -> "Erro: ferramenta desconhecida '${call.name}'."
+                    tool.destructive -> executeWithConfirmation(tool, call.argumentsJson, gate)
+                    else -> runCatching { tool.execute(call.argumentsJson) }
                         .getOrElse { "Erro ao executar '${call.name}': ${it.message}" }
                 }
                 messages += LlmMessage(
@@ -78,6 +95,22 @@ class AssistantBrain(
 
         // Estourou o teto de passos sem uma resposta final.
         return null
+    }
+
+    // Acao destrutiva: pede confirmacao antes de executar. Sem confirmar, nao toca
+    // no dado — o modelo recebe a observacao e avisa que cancelou.
+    private suspend fun executeWithConfirmation(
+        tool: VoiceTool,
+        argumentsJson: String,
+        gate: ConfirmationGate,
+    ): String {
+        val request = tool.confirmation(argumentsJson)
+            ?: return "Erro: nao foi possivel preparar a confirmacao de '${tool.spec.name}'."
+        if (!gate.confirm(request)) {
+            return "O usuario nao confirmou; a acao foi cancelada."
+        }
+        return runCatching { tool.execute(argumentsJson) }
+            .getOrElse { "Erro ao executar '${tool.spec.name}': ${it.message}" }
     }
 
     private fun systemPrompt(now: LocalDateTime): String {

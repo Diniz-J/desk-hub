@@ -47,6 +47,7 @@ import androidx.compose.ui.unit.sp
 import androidx.core.content.ContextCompat
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
+import com.deskhub.app.core.design.ConfirmDialog
 import com.deskhub.app.core.design.DeskHubTheme
 import com.deskhub.app.di.ServiceLocator
 import com.deskhub.app.features.voice.VoiceAssistantViewModel
@@ -79,6 +80,8 @@ fun HomeScreen(
 
     val voiceVm: VoiceAssistantViewModel = viewModel(factory = serviceLocator.voiceAssistantFactory)
     val voiceState by voiceVm.state.collectAsStateWithLifecycle()
+    // Confirmacao de acao destrutiva pedida pelo cerebro de voz (ex. "apaga o dentista").
+    val pendingConfirmation by voiceVm.pendingConfirmation.collectAsStateWithLifecycle()
 
     // RECORD_AUDIO so na primeira vez: se ja concedida, fala direto; senao pede e,
     // ao conceder, inicia o ciclo. Negar nao quebra nada (a tela segue igual).
@@ -99,6 +102,16 @@ fun HomeScreen(
         voiceButtonVisible = voiceButtonVisible,
         modifier = modifier,
     )
+
+    pendingConfirmation?.let { request ->
+        ConfirmDialog(
+            title = request.title,
+            message = request.message,
+            confirmLabel = request.confirmLabel,
+            onConfirm = { voiceVm.onConfirmationResult(true) },
+            onDismiss = { voiceVm.onConfirmationResult(false) },
+        )
+    }
 }
 
 @Composable
