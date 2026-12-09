@@ -22,15 +22,30 @@ class AndroidSpeechOutput(context: Context) : SpeechOutput {
 
     private suspend fun ensureReady(): TextToSpeech? {
         engine?.let { return it }
-        val ready = CompletableDeferred<Boolean>()
-        val tts = TextToSpeech(appContext) { status -> ready.complete(status == TextToSpeech.SUCCESS) }
-        if (!ready.await()) {
-            tts.shutdown()
-            return null
+        // O engine padrao de alguns aparelhos (ex.: Samsung TTS) nao tem pt-BR, e
+        // falar vira silencio. Preferimos o engine do Google, que costuma ter;
+        // se nao der, usamos o padrao do sistema.
+        val tts = createEngine(GOOGLE_TTS) ?: createEngine(null) ?: return null
+        val result = tts.setLanguage(Locale("pt", "BR"))
+        if (result == TextToSpeech.LANG_MISSING_DATA || result == TextToSpeech.LANG_NOT_SUPPORTED) {
+            // Sem pt-BR: cai pro locale padrao (fala menos natural, mas audivel).
+            tts.setLanguage(Locale.getDefault())
         }
-        tts.language = Locale("pt", "BR")
         engine = tts
         return tts
+    }
+
+    // Cria um engine TTS (pacote especifico ou o padrao) e espera o init.
+    // Devolve null se o init falhar, para o chamador tentar o proximo.
+    private suspend fun createEngine(packageName: String?): TextToSpeech? {
+        val ready = CompletableDeferred<Boolean>()
+        val listener = TextToSpeech.OnInitListener { status -> ready.complete(status == TextToSpeech.SUCCESS) }
+        val tts = if (packageName != null) {
+            TextToSpeech(appContext, listener, packageName)
+        } else {
+            TextToSpeech(appContext, listener)
+        }
+        return if (ready.await()) tts else { tts.shutdown(); null }
     }
 
     override suspend fun speak(text: String) {
@@ -46,5 +61,9 @@ class AndroidSpeechOutput(context: Context) : SpeechOutput {
             cont.invokeOnCancellation { runCatching { tts.stop() } }
             tts.speak(text, TextToSpeech.QUEUE_FLUSH, null, UUID.randomUUID().toString())
         }
+    }
+
+    private companion object {
+        const val GOOGLE_TTS = "com.google.android.tts"
     }
 }
