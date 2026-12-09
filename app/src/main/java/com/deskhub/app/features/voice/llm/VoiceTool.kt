@@ -13,6 +13,14 @@ interface VoiceTool {
     val spec: LlmToolSpec
     val destructive: Boolean get() = false
 
+    /**
+     * So para tools [destructive]: descreve a acao para o dialog de confirmacao,
+     * resolvendo o alvo (ex. busca o titulo do evento pelo id) para a mensagem ficar
+     * clara. O cerebro so executa depois do usuario confirmar. Default null (tools
+     * nao-destrutivas nao sao chamadas aqui).
+     */
+    suspend fun confirmation(argumentsJson: String): ConfirmationRequest? = null
+
     /** Executa a ferramenta. [argumentsJson] e o JSON de argumentos que o modelo mandou. */
     suspend fun execute(argumentsJson: String): String
 }

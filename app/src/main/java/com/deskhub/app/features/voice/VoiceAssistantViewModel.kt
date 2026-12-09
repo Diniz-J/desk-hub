@@ -3,7 +3,10 @@ package com.deskhub.app.features.voice
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.viewModelScope
+import com.deskhub.app.features.voice.llm.ConfirmationGate
+import com.deskhub.app.features.voice.llm.ConfirmationRequest
 import com.deskhub.app.features.voice.llm.VoiceBrain
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -25,7 +28,7 @@ class VoiceAssistantViewModel(
     private val executor: IntentExecutor,
     // Cerebro LLM (Tier 1). Default no-op: quando nao ha config BYOK, ou em testes
     // do Tier 0, o fluxo cai no "nao entendi" da Fase 1 sem tocar na rede.
-    private val brain: VoiceBrain = VoiceBrain { null },
+    private val brain: VoiceBrain = VoiceBrain { _, _ -> null },
     private val now: () -> LocalDateTime = { LocalDateTime.now() },
 ) : ViewModel() {
 
@@ -34,6 +37,33 @@ class VoiceAssistantViewModel(
 
     private val _lastMessage = MutableStateFlow<String?>(null)
     val lastMessage: StateFlow<String?> = _lastMessage.asStateFlow()
+
+    // Pedido de confirmacao em aberto (acao destrutiva aguardando o usuario). A Home
+    // observa isto e mostra o ConfirmDialog; a resposta volta por [onConfirmationResult].
+    private val _pendingConfirmation = MutableStateFlow<ConfirmationRequest?>(null)
+    val pendingConfirmation: StateFlow<ConfirmationRequest?> = _pendingConfirmation.asStateFlow()
+
+    private var confirmationDeferred: CompletableDeferred<Boolean>? = null
+
+    // Ponte do loop de tool-calling para o dialog: publica o pedido e suspende ate o
+    // toque do usuario. Um ciclo por vez (onMicTap ignora toques enquanto ocupado),
+    // entao um unico deferred basta.
+    private val confirmationGate = ConfirmationGate { request ->
+        val deferred = CompletableDeferred<Boolean>()
+        confirmationDeferred = deferred
+        _pendingConfirmation.value = request
+        try {
+            deferred.await()
+        } finally {
+            _pendingConfirmation.value = null
+            confirmationDeferred = null
+        }
+    }
+
+    /** Chamado pela UI quando o usuario confirma (true) ou cancela (false) o dialog. */
+    fun onConfirmationResult(confirmed: Boolean) {
+        confirmationDeferred?.complete(confirmed)
+    }
 
     /** Um toque inicia o ciclo; ignora toques enquanto um ciclo esta em curso. */
     fun onMicTap() {
@@ -57,7 +87,7 @@ class VoiceAssistantViewModel(
             // estiver indisponivel (sem config/rede), volta ao "nao entendi" da Fase 1.
             val intent = parser.parse(transcript, now())
             val message = if (intent is VoiceIntent.Unknown) {
-                brain.handle(transcript) ?: executor.execute(intent)
+                brain.handle(transcript, confirmationGate) ?: executor.execute(intent)
             } else {
                 executor.execute(intent)
             }
