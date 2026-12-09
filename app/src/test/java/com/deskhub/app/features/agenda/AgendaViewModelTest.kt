@@ -227,6 +227,20 @@ class AgendaViewModelTest {
         assertNull(state.colorHexFor(CalendarEvent(title = "B", startAt = now, endAt = now, calendarId = "holidays")))
         assertNull(state.colorHexFor(CalendarEvent(title = "C", startAt = now, endAt = now, calendarId = null)))
     }
+
+    @Test
+    fun `a agenda consulta a janela dos proximos 30 dias`() = runTest(dispatcher) {
+        val repo = FakeEventRepository()
+        val vm = AgendaViewModel(FakeTaskRepository(), repo, FakeCalendarRepository())
+        // A janela so e pedida quando alguem observa o uiState (combine preguicoso).
+        val job = launch { vm.uiState.collect {} }
+        runCurrent()
+
+        val today = LocalDate.now(zone).atStartOfDay(zone).toInstant()
+        assertEquals(today, repo.rangeFrom)
+        assertEquals(LocalDate.now(zone).plusDays(30).atStartOfDay(zone).toInstant(), repo.rangeTo)
+        job.cancel()
+    }
 }
 
 /** EventRepository de teste: guarda o ultimo evento salvo; o resto e no-op. */
@@ -242,9 +256,16 @@ private class FakeCalendarRepository(
 private class FakeEventRepository : EventRepository {
     var saved: CalendarEvent? = null
     var savedSeries: List<CalendarEvent>? = null
+    // Guarda a janela pedida pela agenda, para o teste checar o intervalo.
+    var rangeFrom: java.time.Instant? = null
+    var rangeTo: java.time.Instant? = null
     override fun observeAll(): Flow<List<CalendarEvent>> = flowOf(emptyList())
     override fun observeUpcoming(from: java.time.Instant): Flow<List<CalendarEvent>> = flowOf(emptyList())
-    override fun observeInRange(from: java.time.Instant, to: java.time.Instant): Flow<List<CalendarEvent>> = flowOf(emptyList())
+    override fun observeInRange(from: java.time.Instant, to: java.time.Instant): Flow<List<CalendarEvent>> {
+        rangeFrom = from
+        rangeTo = to
+        return flowOf(emptyList())
+    }
     override suspend fun upsert(event: CalendarEvent): Long { saved = event; return 1 }
     override suspend fun delete(id: Long) {}
     override suspend fun createSeries(events: List<CalendarEvent>) { savedSeries = events }
