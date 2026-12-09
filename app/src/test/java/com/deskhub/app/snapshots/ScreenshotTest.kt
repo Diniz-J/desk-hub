@@ -256,6 +256,15 @@ class ScreenshotTest {
         AssistantBoard(ui = sampleAssistantState(), lastCommand = "o que tenho amanha", lastResponse = "Amanha voce tem dentista as 15h.")
     }
 
+    @Test fun assistantPreparing() = snap(dark = false) {
+        AssistantBoard(
+            ui = sampleAssistantState().copy(
+                prefs = sampleAssistantState().prefs.copy(wakeWordEnabled = true),
+            ),
+            wakeStatus = com.deskhub.app.features.voice.wakeword.WakeWordStatus.PREPARING,
+        )
+    }
+
     private fun sampleAssistantState() = AssistantBoardUiState(
         prefs = AssistantPreferences(
             tapToTalkEnabled = true,

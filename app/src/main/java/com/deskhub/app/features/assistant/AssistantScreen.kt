@@ -37,6 +37,7 @@ import com.deskhub.app.di.ServiceLocator
 import com.deskhub.app.features.voice.VoiceAssistantViewModel
 import com.deskhub.app.features.voice.VoiceMicButton
 import com.deskhub.app.features.voice.VoiceState
+import com.deskhub.app.features.voice.wakeword.WakeWordStatus
 
 @Composable
 fun AssistantScreen(serviceLocator: ServiceLocator, modifier: Modifier = Modifier) {
@@ -55,6 +56,7 @@ fun AssistantScreen(serviceLocator: ServiceLocator, modifier: Modifier = Modifie
     val voiceState by voiceVm.state.collectAsStateWithLifecycle()
     val lastCommand by voiceVm.lastCommand.collectAsStateWithLifecycle()
     val lastResponse by voiceVm.lastMessage.collectAsStateWithLifecycle()
+    val wakeStatus by voiceVm.wakeWordStatus.collectAsStateWithLifecycle()
 
     val context = androidx.compose.ui.platform.LocalContext.current
     val permissionLauncher = rememberLauncherForActivityResult(
@@ -71,6 +73,7 @@ fun AssistantScreen(serviceLocator: ServiceLocator, modifier: Modifier = Modifie
     AssistantBoard(
         ui = ui,
         voiceState = voiceState,
+        wakeStatus = wakeStatus,
         lastCommand = lastCommand,
         lastResponse = lastResponse,
         onMicTap = onMicTap,
@@ -88,6 +91,7 @@ fun AssistantBoard(
     ui: AssistantBoardUiState,
     modifier: Modifier = Modifier,
     voiceState: VoiceState = VoiceState.IDLE,
+    wakeStatus: WakeWordStatus = WakeWordStatus.OFF,
     lastCommand: String? = null,
     lastResponse: String? = null,
     onMicTap: () -> Unit = {},
@@ -141,7 +145,7 @@ fun AssistantBoard(
             MetricRow("Modelo", if (ui.configured) "Conectado" else "Nao configurado")
             MetricRow("Voz", if (ui.configured) "Neural (Gemini Flash)" else "Android")
             MetricRow("Tap-to-talk", if (ui.prefs.tapToTalkEnabled) "Ligado" else "Desligado")
-            MetricRow("Wake word", if (ui.prefs.wakeWordEnabled) "Ligada" else "Desligada")
+            MetricRow("Wake word", wakeWordLabel(ui.prefs.wakeWordEnabled, wakeStatus))
             MetricRow("Ultimo comando", lastCommand?.ifBlank { null } ?: "—")
             MetricRow("Ultima resposta", lastResponse?.ifBlank { null } ?: "—")
 
@@ -178,7 +182,7 @@ fun AssistantBoard(
             Spacer(Modifier.height(spacing.sm))
             BoardToggleRow(
                 title = "Wake word",
-                description = "A deteccao por voz ainda vem numa proxima versao.",
+                description = "Acorda o assistente ao ouvir a frase, sem tocar. Baixa a voz no 1o uso.",
                 checked = ui.prefs.wakeWordEnabled,
                 onCheckedChange = onWakeWordEnabled,
             )
@@ -197,6 +201,16 @@ private fun statusLabel(state: VoiceState, prefs: com.deskhub.app.core.datastore
             else -> "Voz desativada"
         }
     }
+
+// Rotulo da metrica de wake word: desligada quando o flag esta off; senao reflete o
+// estado real da escuta (preparar o modelo no 1o uso, ouvindo, ou erro).
+private fun wakeWordLabel(enabled: Boolean, status: WakeWordStatus): String = when {
+    !enabled -> "Desligada"
+    status == WakeWordStatus.PREPARING -> "Preparando voz..."
+    status == WakeWordStatus.LISTENING -> "Ouvindo o gatilho"
+    status == WakeWordStatus.ERROR -> "Falha ao preparar"
+    else -> "Ligada"
+}
 
 @Composable
 private fun BoardSectionLabel(label: String) {

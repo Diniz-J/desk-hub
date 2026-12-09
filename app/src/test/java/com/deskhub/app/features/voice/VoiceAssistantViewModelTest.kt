@@ -1,8 +1,11 @@
 package com.deskhub.app.features.voice
 
 import com.deskhub.app.features.voice.wakeword.WakeWordDetector
+import com.deskhub.app.features.voice.wakeword.WakeWordStatus
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.test.StandardTestDispatcher
 import kotlinx.coroutines.test.resetMain
 import kotlinx.coroutines.test.runCurrent
@@ -92,6 +95,18 @@ class VoiceAssistantViewModelTest {
     }
 
     @Test
+    fun `o status da wake word reflete o detector`() = runTest(dispatcher) {
+        val detector = FakeWakeWordDetector()
+        val model = vm(FakeSpeechInput(null), FakeSpeechOutput(), detector)
+
+        assertEquals(WakeWordStatus.OFF, model.wakeWordStatus.value)
+        model.startWakeWord()
+        assertEquals(WakeWordStatus.LISTENING, model.wakeWordStatus.value)
+        model.stopWakeWord()
+        assertEquals(WakeWordStatus.OFF, model.wakeWordStatus.value)
+    }
+
+    @Test
     fun `toque e ignorado enquanto um ciclo esta em curso`() = runTest(dispatcher) {
         val out = FakeSpeechOutput()
         val model = vm(FakeSpeechInput("anota comprar café"), out)
@@ -118,8 +133,17 @@ private class FakeSpeechOutput : SpeechOutput {
 private class FakeWakeWordDetector : WakeWordDetector {
     var listening = false
         private set
+    private val _status = MutableStateFlow(WakeWordStatus.OFF)
+    override val status: StateFlow<WakeWordStatus> = _status
     private var onWake: (() -> Unit)? = null
-    override fun start(onWake: () -> Unit) { this.onWake = onWake; listening = true }
-    override fun stop() { listening = false }
+    override fun start(onWake: () -> Unit) {
+        this.onWake = onWake
+        listening = true
+        _status.value = WakeWordStatus.LISTENING
+    }
+    override fun stop() {
+        listening = false
+        _status.value = WakeWordStatus.OFF
+    }
     fun fire() = onWake?.invoke() ?: Unit
 }
