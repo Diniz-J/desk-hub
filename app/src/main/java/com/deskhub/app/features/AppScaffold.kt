@@ -57,7 +57,10 @@ import kotlinx.coroutines.launch
 @Composable
 fun AppScaffold(serviceLocator: ServiceLocator, modifier: Modifier = Modifier) {
     val destinations = remember { DeskHubDestination.order }
-    val pagerState = rememberPagerState(initialPage = 0, pageCount = { destinations.size })
+    // Abre sempre na Home, independente da posicao dela no pager (o Spotify ficou
+    // a esquerda dela).
+    val homePage = remember { destinations.indexOf(DeskHubDestination.Home) }
+    val pagerState = rememberPagerState(initialPage = homePage, pageCount = { destinations.size })
     val scope = rememberCoroutineScope()
 
     // A navegacao comeca "dormindo": o indicador fica oculto e o swipe
