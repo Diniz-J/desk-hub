@@ -136,11 +136,12 @@ fun HomeContent(
             modifier = Modifier.align(Alignment.BottomStart),
         )
 
-        // Botao de voz no canto inferior direito, no espaco livre abaixo do clima.
+        // Simbolo de voz na direita, centrado na vertical: ocupa o espaco vazio
+        // abaixo do clima, em contraponto ao relogio (que fica a esquerda).
         VoiceMicButton(
             state = voiceState,
             onClick = onMicTap,
-            modifier = Modifier.align(Alignment.BottomEnd),
+            modifier = Modifier.align(Alignment.CenterEnd),
         )
     }
 }

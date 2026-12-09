@@ -14,26 +14,30 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.drawscope.withTransform
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
+import com.deskhub.app.core.design.DeskHubTheme
 import kotlin.math.PI
 import kotlin.math.cos
 import kotlin.math.sin
 
 /**
  * Simbolo do assistente de voz: tres contornos organicos finos, levemente
- * irregulares e sobrepostos, em tons de violeta/lavanda. O proprio simbolo e o
- * alvo de toque, sem moldura, preenchimento, texto ou icone de microfone.
+ * irregulares e sobrepostos, seguindo a paleta do tema (accent, accentSecondary
+ * e um tom neutro) e acompanhando a fase do dia. O proprio simbolo e o alvo de
+ * toque, sem moldura, preenchimento, texto ou icone de microfone.
  *
- * A animacao e continua e sutil (respiracao dos lobulos + rotacao lenta e
- * contra-rotacao entre contornos). O [state] apenas modula a intensidade (um
- * pouco mais de vida e brilho quando o assistente esta ativo), sem virar um
- * visualizador de audio.
+ * As formas sao geradas uma unica vez (remember) como curvas suaves (Catmull-Rom
+ * convertido em beziers); a animacao usa so transformacoes por frame (rotacao e
+ * contra-rotacao, respiracao por escala e alpha), sem realocar path. O [state] so
+ * modula a intensidade (um pouco mais de vida e brilho quando ativo).
  */
 @Composable
 fun VoiceMicButton(
@@ -41,6 +45,11 @@ fun VoiceMicButton(
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
+    val colors = DeskHubTheme.colors
+    // Uma cor da paleta por contorno; seguem a troca de fase do tema.
+    val palette = listOf(colors.accent, colors.accentSecondary, colors.textMuted)
+    val baseAlpha = listOf(0.85f, 0.80f, 0.90f)
+
     // 0 = repouso (calmo); perto de 1 = ativo (mais movimento e brilho).
     val intensity = animateFloatAsState(
         targetValue = when (state) {
@@ -53,9 +62,8 @@ fun VoiceMicButton(
         label = "voiceIntensity",
     )
 
-    // Fase angular acumulada ao longo do tempo. Integrar por frame (em vez de um
-    // tween que reinicia) deixa a velocidade mudar de forma suave com a
-    // intensidade e mantem a rotacao continua, sem saltos.
+    // Fase acumulada por frame: velocidade muda suave com a intensidade e a
+    // rotacao fica continua, sem saltos.
     var phase by remember { mutableFloatStateOf(0f) }
     LaunchedEffect(Unit) {
         var last = 0L
@@ -63,18 +71,20 @@ fun VoiceMicButton(
             withFrameNanos { now ->
                 if (last != 0L) {
                     val dt = (now - last) / 1_000_000_000f
-                    phase += dt * BASE_SPEED * (1f + 1.4f * intensity.value)
+                    phase += dt * BASE_SPEED * (1f + 1.3f * intensity.value)
                 }
                 last = now
             }
         }
     }
 
+    // Geometria construida uma vez: formas fixas, radius normalizado em 1.
+    val basePaths = remember { CONTOURS.map { organicPath(it.lobes, it.amplitude, it.phase) } }
     val interaction = remember { MutableInteractionSource() }
 
     Canvas(
         modifier = modifier
-            .size(84.dp)
+            .size(130.dp)
             .clickable(
                 interactionSource = interaction,
                 indication = null,
@@ -83,28 +93,28 @@ fun VoiceMicButton(
             )
             .semantics { contentDescription = "Assistente de voz" },
     ) {
-        val strokePx = 1.6.dp.toPx()
-        val maxR = size.minDimension / 2f - strokePx
-        val baseCx = size.width / 2f
-        val baseCy = size.height / 2f
-        val stroke = Stroke(width = strokePx, cap = StrokeCap.Round)
+        val strokePx = 1.5.dp.toPx()
+        val maxR = size.minDimension / 2f - strokePx * 2f
+        val cx = size.width / 2f
+        val cy = size.height / 2f
 
-        CONTOURS.forEach { c ->
-            // Respiracao: amplitude dos lobulos oscila devagar; cresce um pouco
-            // quando ativo. Rotacao propria por contorno (sinais/velocidades
-            // diferentes) cria o movimento organico e independente.
-            val breathe = 1f + 0.28f * sin(phase * c.breatheMul + c.phase)
-            val amp = c.amplitude * breathe * (1f + 0.6f * intensity.value)
-            val radius = maxR * c.radiusFactor
-            val cx = baseCx + maxR * c.offsetX
-            val cy = baseCy + maxR * c.offsetY
-            val rotation = phase * c.rotationMul
-
-            drawPath(
-                path = organicPath(cx, cy, radius, amp, c.lobes, c.phase, rotation),
-                color = c.color.copy(alpha = 0.68f + 0.27f * intensity.value),
-                style = stroke,
-            )
+        CONTOURS.forEachIndexed { i, c ->
+            val breathe = 1f + (0.02f + 0.03f * intensity.value) * sin(phase * c.breatheMul + c.phase)
+            val s = maxR * c.radiusFactor * breathe
+            if (s <= 0f) return@forEachIndexed
+            val degrees = phase * c.rotationMul * (180f / PI_F)
+            withTransform({
+                translate(cx + maxR * c.offsetX, cy + maxR * c.offsetY)
+                rotate(degrees, pivot = Offset.Zero)
+                scale(s, s, pivot = Offset.Zero)
+            }) {
+                drawPath(
+                    path = basePaths[i],
+                    color = palette[i].copy(alpha = (baseAlpha[i] + 0.15f * intensity.value).coerceAtMost(1f)),
+                    // Largura dividida pela escala para o traco sair sempre fino.
+                    style = Stroke(width = strokePx / s, cap = StrokeCap.Round),
+                )
+            }
         }
     }
 }
@@ -122,40 +132,40 @@ private data class Contour(
     val breatheMul: Float,
     val offsetX: Float,
     val offsetY: Float,
-    val color: Color,
 )
 
 private val CONTOURS = listOf(
-    Contour(0.95f, 6, 0.055f, 0.0f, 1.00f, 1.7f, 0.020f, -0.015f, Color(0xFFCDBFF7)),
-    Contour(0.74f, 5, 0.075f, 1.2f, -0.72f, 2.1f, -0.025f, 0.020f, Color(0xFFA88FE8)),
-    Contour(0.55f, 6, 0.065f, 2.4f, 0.54f, 2.5f, 0.010f, 0.030f, Color(0xFF8A6BE0)),
+    Contour(1.00f, 6, 0.060f, 0.0f, 1.00f, 1.6f, 0.015f, -0.010f),
+    Contour(0.78f, 5, 0.085f, 1.2f, -0.68f, 2.0f, -0.020f, 0.015f),
+    Contour(0.56f, 6, 0.070f, 2.4f, 0.50f, 2.4f, 0.010f, 0.022f),
 )
 
-private const val BASE_SPEED = 0.22f // rad/s em repouso
+private const val BASE_SPEED = 0.20f // rad/s em repouso
+private val PI_F = PI.toFloat()
 private val TWO_PI = (2.0 * PI).toFloat()
 
 /**
- * Curva fechada com [lobes] lobulos arredondados: raio modulado por um seno.
- * [rotation] gira o padrao inteiro; [lobePhase] desloca os lobulos.
+ * Curva fechada e suave com [lobes] lobulos arredondados, radius normalizado em
+ * 1. Amostra pontos de r(theta) = 1 + amp*sin(lobes*theta) e liga com splines
+ * Catmull-Rom convertidas em cubicas, dando uma linha organica e limpa.
  */
-private fun organicPath(
-    cx: Float,
-    cy: Float,
-    radius: Float,
-    amplitude: Float,
-    lobes: Int,
-    lobePhase: Float,
-    rotation: Float,
-): Path {
+private fun organicPath(lobes: Int, amplitude: Float, lobePhase: Float): Path {
+    val n = lobes * 6
+    val pts = Array(n) { i ->
+        val theta = i.toFloat() / n * TWO_PI
+        val r = 1f + amplitude * sin(lobes * theta + lobePhase)
+        Offset(r * cos(theta), r * sin(theta))
+    }
     val path = Path()
-    val steps = 140
-    for (i in 0..steps) {
-        val theta = i.toFloat() / steps * TWO_PI
-        val r = radius * (1f + amplitude * sin(lobes * theta + lobePhase))
-        val a = theta + rotation
-        val x = cx + r * cos(a)
-        val y = cy + r * sin(a)
-        if (i == 0) path.moveTo(x, y) else path.lineTo(x, y)
+    path.moveTo(pts[0].x, pts[0].y)
+    for (i in 0 until n) {
+        val p0 = pts[(i - 1 + n) % n]
+        val p1 = pts[i]
+        val p2 = pts[(i + 1) % n]
+        val p3 = pts[(i + 2) % n]
+        val c1 = Offset(p1.x + (p2.x - p0.x) / 6f, p1.y + (p2.y - p0.y) / 6f)
+        val c2 = Offset(p2.x - (p3.x - p1.x) / 6f, p2.y - (p3.y - p1.y) / 6f)
+        path.cubicTo(c1.x, c1.y, c2.x, c2.y, p2.x, p2.y)
     }
     path.close()
     return path
