@@ -38,6 +38,7 @@ import com.deskhub.app.features.voice.IntentExecutor
 import com.deskhub.app.features.voice.RuleIntentParser
 import com.deskhub.app.features.voice.VoiceAssistantViewModel
 import com.deskhub.app.features.voice.llm.AssistantBrain
+import com.deskhub.app.features.voice.llm.InMemoryIntentCache
 import com.deskhub.app.features.voice.llm.defaultVoiceTools
 import com.deskhub.app.data.weather.WeatherApi
 import com.deskhub.app.data.weather.WeatherRepositoryImpl
@@ -162,13 +163,14 @@ class ServiceLocator(context: Context) {
             executor = IntentExecutor(eventRepository, taskRepository, noteRepository, weatherRepository),
             brain = AssistantBrain(
                 llmClient = llmClient,
-                configStore = assistantConfigStore,
+                loadConfig = assistantConfigStore::load,
                 tools = defaultVoiceTools(
                     eventRepository,
                     taskRepository,
                     noteRepository,
                     weatherRepository,
                 ),
+                cache = InMemoryIntentCache(),
             ),
         )
     }

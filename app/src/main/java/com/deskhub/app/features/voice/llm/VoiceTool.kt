@@ -14,6 +14,13 @@ interface VoiceTool {
     val destructive: Boolean get() = false
 
     /**
+     * Marca consultas seguras de cachear (ver [IntentCache]): argumentos de
+     * enum/vazios, sem data, sem id e sem escrita. So planos de uma unica tool
+     * [cacheable] entram no cache de aprendizado. Default false.
+     */
+    val cacheable: Boolean get() = false
+
+    /**
      * So para tools [destructive]: descreve a acao para o dialog de confirmacao,
      * resolvendo o alvo (ex. busca o titulo do evento pelo id) para a mensagem ficar
      * clara. O cerebro so executa depois do usuario confirmar. Default null (tools
