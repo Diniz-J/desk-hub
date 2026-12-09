@@ -2,6 +2,8 @@ package com.deskhub.app.features.agenda
 
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -268,6 +270,9 @@ private fun Composer(
             .fillMaxWidth()
             .clip(RoundedCornerShape(16.dp))
             .background(colors.surface)
+            // Rola quando o conteudo (ex.: recorrencia) passa da altura disponivel,
+            // para o Save/Cancel no fim nunca sairem da tela.
+            .verticalScroll(rememberScrollState())
             .padding(spacing.lg),
     ) {
         Text(
