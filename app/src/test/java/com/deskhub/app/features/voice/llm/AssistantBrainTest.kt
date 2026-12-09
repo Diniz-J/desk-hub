@@ -19,8 +19,10 @@ class AssistantBrainTest {
 
     private class FakeLlmClient(private val responses: MutableList<LlmResponse>) : LlmClient {
         var callCount = 0
+        var lastRequest: LlmRequest? = null
         override suspend fun chat(request: LlmRequest): Result<LlmResponse> {
             callCount++
+            lastRequest = request
             return Result.success(responses.removeAt(0))
         }
     }
@@ -48,14 +50,14 @@ class AssistantBrainTest {
         )
         val brain = AssistantBrain(llm, { config }, listOf(tool))
 
-        val first = brain.handle("quais sao minhas tarefas", gate)
+        val first = brain.handle("quais sao minhas tarefas", emptyList(), gate)
         assertEquals("voce tem duas tarefas", first)
         assertEquals(2, llm.callCount)
         assertEquals(1, tool.executeCount)
 
         // Repeticao (com pontuacao/maiuscula): resolve pelo cache, sem LLM, falando a
         // observacao fresca da tool.
-        val second = brain.handle("Quais sao minhas tarefas?", gate)
+        val second = brain.handle("Quais sao minhas tarefas?", emptyList(), gate)
         assertEquals("Tarefas: A, B", second)
         assertEquals(2, llm.callCount) // nao chamou o modelo de novo
         assertEquals(2, tool.executeCount) // re-executou a consulta
@@ -73,16 +75,40 @@ class AssistantBrainTest {
         )
         val brain = AssistantBrain(llm, { config }, listOf(tool))
 
-        brain.handle("anota comprar leite", gate)
-        brain.handle("anota comprar leite", gate)
+        brain.handle("anota comprar leite", emptyList(), gate)
+        brain.handle("anota comprar leite", emptyList(), gate)
         // Sem cache: o modelo foi chamado nas duas voltas (2 + 2).
         assertEquals(4, llm.callCount)
+    }
+
+    @Test fun historyIsSeededAndCacheBypassedMidConversation() = runBlocking {
+        val tool = FakeTool(spec("query_agenda"), cacheable = true, observation = "Nada hoje.")
+        val llm = FakeLlmClient(
+            mutableListOf(LlmResponse(content = "Amanha voce tem dentista.", toolCalls = emptyList())),
+        )
+        val brain = AssistantBrain(llm, { config }, listOf(tool))
+        val history = listOf(
+            ConversationTurn(LlmRole.USER, "o que tenho hoje"),
+            ConversationTurn(LlmRole.ASSISTANT, "Nada hoje."),
+        )
+
+        val reply = brain.handle("e amanha?", history, gate)
+        assertEquals("Amanha voce tem dentista.", reply)
+        // Com conversa ativa o cache nao e consultado: o modelo foi chamado.
+        assertEquals(1, llm.callCount)
+        // As mensagens levam system + os 2 turnos do historico + o pedido atual.
+        val roles = llm.lastRequest!!.messages.map { it.role }
+        assertEquals(
+            listOf(LlmRole.SYSTEM, LlmRole.USER, LlmRole.ASSISTANT, LlmRole.USER),
+            roles,
+        )
+        assertEquals("e amanha?", llm.lastRequest!!.messages.last().content)
     }
 
     @Test fun noConfigReturnsNullWithoutCache() = runBlocking {
         val llm = FakeLlmClient(mutableListOf())
         val brain = AssistantBrain(llm, { null }, emptyList())
-        assertEquals(null, brain.handle("qualquer coisa", gate))
+        assertEquals(null, brain.handle("qualquer coisa", emptyList(), gate))
         assertEquals(0, llm.callCount)
     }
 }
