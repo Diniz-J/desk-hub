@@ -114,6 +114,11 @@ dependencies {
     implementation(libs.coil.compose)
     implementation(libs.androidx.security.crypto)
 
+    // Wake word on-device (Vosk). JNA precisa vir como aar para empacotar as .so
+    // nativas; sem o classifier @aar o Android pega so o jar e quebra em runtime.
+    implementation(libs.vosk.android)
+    implementation("${libs.jna.get().module}:${libs.jna.get().version}@aar")
+
     testImplementation(libs.junit)
     // Servidor HTTP local para exercitar interceptors/authenticator do Spotify
     testImplementation(libs.okhttp.mockwebserver)
