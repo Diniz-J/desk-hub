@@ -5,9 +5,12 @@ import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.viewModelScope
 import com.deskhub.app.features.voice.llm.ConfirmationGate
 import com.deskhub.app.features.voice.llm.ConfirmationRequest
+import com.deskhub.app.features.voice.llm.ConversationTurn
+import com.deskhub.app.features.voice.llm.LlmRole
 import com.deskhub.app.features.voice.llm.VoiceBrain
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.flow.MutableStateFlow
+import java.time.Duration
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.launch
@@ -28,9 +31,14 @@ class VoiceAssistantViewModel(
     private val executor: IntentExecutor,
     // Cerebro LLM (Tier 1). Default no-op: quando nao ha config BYOK, ou em testes
     // do Tier 0, o fluxo cai no "nao entendi" da Fase 1 sem tocar na rede.
-    private val brain: VoiceBrain = VoiceBrain { _, _ -> null },
+    private val brain: VoiceBrain = VoiceBrain { _, _, _ -> null },
     private val now: () -> LocalDateTime = { LocalDateTime.now() },
 ) : ViewModel() {
+
+    // Historico multi-turno (so turnos de texto). Expira apos um tempo de silencio,
+    // para "e amanha?" encadear mas uma nova conversa comecar limpa.
+    private val history = mutableListOf<ConversationTurn>()
+    private var lastTurnAt: LocalDateTime? = null
 
     private val _state = MutableStateFlow(VoiceState.IDLE)
     val state: StateFlow<VoiceState> = _state.asStateFlow()
@@ -65,6 +73,22 @@ class VoiceAssistantViewModel(
         confirmationDeferred?.complete(confirmed)
     }
 
+    // Historico ativo, ja descartado se o ultimo turno foi ha muito tempo.
+    private fun currentHistory(): List<ConversationTurn> {
+        val last = lastTurnAt
+        if (last != null && Duration.between(last, now()).seconds > HISTORY_TIMEOUT_S) {
+            history.clear()
+        }
+        return history.toList()
+    }
+
+    private fun recordTurn(userText: String, assistantText: String) {
+        history += ConversationTurn(LlmRole.USER, userText)
+        history += ConversationTurn(LlmRole.ASSISTANT, assistantText)
+        while (history.size > MAX_HISTORY_TURNS) history.removeAt(0)
+        lastTurnAt = now()
+    }
+
     /** Um toque inicia o ciclo; ignora toques enquanto um ciclo esta em curso. */
     fun onMicTap() {
         if (_state.value != VoiceState.IDLE) return
@@ -87,7 +111,13 @@ class VoiceAssistantViewModel(
             // estiver indisponivel (sem config/rede), volta ao "nao entendi" da Fase 1.
             val intent = parser.parse(transcript, now())
             val message = if (intent is VoiceIntent.Unknown) {
-                brain.handle(transcript, confirmationGate) ?: executor.execute(intent)
+                val reply = brain.handle(transcript, currentHistory(), confirmationGate)
+                if (reply != null) {
+                    recordTurn(transcript, reply)
+                    reply
+                } else {
+                    executor.execute(intent)
+                }
             } else {
                 executor.execute(intent)
             }
@@ -112,5 +142,12 @@ class VoiceAssistantViewModel(
         @Suppress("UNCHECKED_CAST")
         override fun <T : ViewModel> create(modelClass: Class<T>): T =
             VoiceAssistantViewModel(speechInput, speechOutput, parser, executor, brain) as T
+    }
+
+    private companion object {
+        // Silencio que encerra a conversa: depois disso o proximo pedido comeca limpo.
+        const val HISTORY_TIMEOUT_S = 90L
+        // Teto do historico (turnos de texto): ~4 trocas usuario/assistente.
+        const val MAX_HISTORY_TURNS = 8
     }
 }

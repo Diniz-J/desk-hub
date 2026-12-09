@@ -19,10 +19,19 @@ fun interface VoiceBrain {
      * quando indisponivel (sem config BYOK, falha de rede, ou o modelo nao
      * concluiu) — ai o chamador cai no fallback "nao entendi".
      *
-     * [gate] confirma acoes destrutivas com o usuario antes de executa-las.
+     * [history] sao os turnos (usuario/assistente) anteriores da conversa, para o
+     * modelo encadear ("e amanha?" depois de "o que tenho hoje?"). [gate] confirma
+     * acoes destrutivas com o usuario antes de executa-las.
      */
-    suspend fun handle(transcript: String, gate: ConfirmationGate): String?
+    suspend fun handle(
+        transcript: String,
+        history: List<ConversationTurn>,
+        gate: ConfirmationGate,
+    ): String?
 }
+
+/** Um turno de texto da conversa, para o historico multi-turno (sem tool scaffolding). */
+data class ConversationTurn(val role: LlmRole, val text: String)
 
 /** Descreve uma acao destrutiva para o dialog de confirmacao. */
 data class ConfirmationRequest(
@@ -53,18 +62,23 @@ class AssistantBrain(
 
     private val toolsByName = tools.associateBy { it.spec.name }
 
-    override suspend fun handle(transcript: String, gate: ConfirmationGate): String? {
+    override suspend fun handle(
+        transcript: String,
+        history: List<ConversationTurn>,
+        gate: ConfirmationGate,
+    ): String? {
         // Tier 1 alimenta o Tier 0: um pedido ja resolvido para uma unica consulta
         // segura re-executa local, sem LLM e sem precisar de config. Dado sempre
-        // fresco (re-executa a tool), nunca uma resposta velha.
-        servedFromCache(transcript)?.let { return it }
+        // fresco (re-executa a tool), nunca uma resposta velha. So com conversa
+        // vazia: dentro de um dialogo em andamento o contexto pode mudar o sentido.
+        if (history.isEmpty()) servedFromCache(transcript)?.let { return it }
 
         val config = loadConfig() ?: return null
 
-        val messages = mutableListOf(
-            LlmMessage(LlmRole.SYSTEM, systemPrompt(clock())),
-            LlmMessage(LlmRole.USER, transcript),
-        )
+        val messages = mutableListOf(LlmMessage(LlmRole.SYSTEM, systemPrompt(clock())))
+        // Historico da conversa (turnos de texto), depois o pedido atual.
+        history.forEach { messages += LlmMessage(it.role, it.text) }
+        messages += LlmMessage(LlmRole.USER, transcript)
         // Chamadas feitas nesta volta, para decidir o que vale cachear ao fim.
         val executed = mutableListOf<CachedPlan>()
 
