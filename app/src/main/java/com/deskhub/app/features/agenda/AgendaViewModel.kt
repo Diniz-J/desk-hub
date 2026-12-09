@@ -79,9 +79,10 @@ class AgendaViewModel(
 
     private val composing = MutableStateFlow<Composing?>(null)
 
-    // A agenda mostra apenas os proximos 7 dias: do inicio de hoje ate o fim do
-    // 7o dia. A janela e fixada quando o ViewModel nasce (a tela recria o VM ao
-    // reabrir), espelhando o padrao do observeUpcoming anterior.
+    // A agenda mostra os proximos 30 dias: do inicio de hoje ate o fim do 30o
+    // dia. O limite espelha o horizonte que o sync baixa do Google
+    // (PULL_FUTURE_DAYS); alem disso o dado nem existe no banco. A janela e
+    // fixada quando o ViewModel nasce (a tela recria o VM ao reabrir).
     private val zone = ZoneId.systemDefault()
     private val windowFrom = LocalDate.now(zone).atStartOfDay(zone).toInstant()
     private val windowTo = LocalDate.now(zone).plusDays(AGENDA_WINDOW_DAYS).atStartOfDay(zone).toInstant()
@@ -253,6 +254,6 @@ class AgendaViewModel(
     }
 
     private companion object {
-        const val AGENDA_WINDOW_DAYS = 7L
+        const val AGENDA_WINDOW_DAYS = 30L
     }
 }
