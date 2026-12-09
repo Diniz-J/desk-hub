@@ -26,6 +26,6 @@ interface WeatherApi {
             "temperature_2m,relative_humidity_2m,apparent_temperature,is_day,precipitation,weather_code,wind_speed_10m"
         private const val HOURLY_FIELDS = "temperature_2m,precipitation_probability,weather_code"
         private const val DAILY_FIELDS =
-            "weather_code,temperature_2m_max,temperature_2m_min,precipitation_probability_max,uv_index_max"
+            "weather_code,temperature_2m_max,temperature_2m_min,precipitation_probability_max,uv_index_max,sunrise,sunset"
     }
 }

@@ -75,4 +75,50 @@ class ThemeScheduleTest {
         // ...e a noite vira o tom claro mais quente (DUSK), nunca escuro.
         assertEquals(ThemePhase.DUSK, ThemeSchedule.resolve(ThemeMode.LIGHT, LocalTime.of(23, 0)))
     }
+
+    // --- phaseFromSun: sol 06:00-18:00 (luz 12h, crepusculo 20% = 2h24) ------
+    // DAWN [06:00, 08:24) | DAY [08:24, 15:36) | DUSK [15:36, 18:00) | resto NIGHT
+
+    private val sunrise = LocalTime.of(6, 0)
+    private val sunset = LocalTime.of(18, 0)
+
+    @Test fun `before sunrise is night`() {
+        assertEquals(ThemePhase.NIGHT, ThemeSchedule.phaseFromSun(LocalTime.of(5, 59), sunrise, sunset))
+    }
+
+    @Test fun `sunrise opens dawn`() {
+        assertEquals(ThemePhase.DAWN, ThemeSchedule.phaseFromSun(LocalTime.of(6, 0), sunrise, sunset))
+        assertEquals(ThemePhase.DAWN, ThemeSchedule.phaseFromSun(LocalTime.of(8, 23), sunrise, sunset))
+    }
+
+    @Test fun `day fills the middle of daylight`() {
+        assertEquals(ThemePhase.DAY, ThemeSchedule.phaseFromSun(LocalTime.of(8, 24), sunrise, sunset))
+        assertEquals(ThemePhase.DAY, ThemeSchedule.phaseFromSun(LocalTime.of(12, 0), sunrise, sunset))
+        assertEquals(ThemePhase.DAY, ThemeSchedule.phaseFromSun(LocalTime.of(15, 35), sunrise, sunset))
+    }
+
+    @Test fun `dusk closes daylight up to sunset`() {
+        assertEquals(ThemePhase.DUSK, ThemeSchedule.phaseFromSun(LocalTime.of(15, 36), sunrise, sunset))
+        assertEquals(ThemePhase.DUSK, ThemeSchedule.phaseFromSun(LocalTime.of(17, 59), sunrise, sunset))
+    }
+
+    @Test fun `sunset opens night`() {
+        assertEquals(ThemePhase.NIGHT, ThemeSchedule.phaseFromSun(LocalTime.of(18, 0), sunrise, sunset))
+        assertEquals(ThemePhase.NIGHT, ThemeSchedule.phaseFromSun(LocalTime.of(23, 0), sunrise, sunset))
+    }
+
+    @Test fun `degenerate sun falls back to day`() {
+        // Sol nao crescente (polar ou dado ruim): DAY como padrao seguro.
+        assertEquals(
+            ThemePhase.DAY,
+            ThemeSchedule.phaseFromSun(LocalTime.of(2, 0), LocalTime.of(18, 0), LocalTime.of(6, 0)),
+        )
+    }
+
+    @Test fun `resolveFromSun applies the mode over the sun phase`() {
+        // AUTO segue o sol; DARK forca noite; LIGHT nunca escurece.
+        assertEquals(ThemePhase.DAY, ThemeSchedule.resolveFromSun(ThemeMode.AUTO, LocalTime.of(12, 0), sunrise, sunset))
+        assertEquals(ThemePhase.NIGHT, ThemeSchedule.resolveFromSun(ThemeMode.DARK, LocalTime.of(12, 0), sunrise, sunset))
+        assertEquals(ThemePhase.DUSK, ThemeSchedule.resolveFromSun(ThemeMode.LIGHT, LocalTime.of(23, 0), sunrise, sunset))
+    }
 }

@@ -69,4 +69,8 @@ data class DailyForecast(
     val precipitationProbabilityMax: Int,
     val uvIndexMax: Double,
     val condition: WeatherCondition,
+    // Nascer/por do sol no fuso da localizacao. Null quando a API nao informou
+    // ou o carimbo veio malformado; o tema cai nas horas fixas nesse caso.
+    val sunrise: LocalDateTime? = null,
+    val sunset: LocalDateTime? = null,
 )

@@ -206,6 +206,8 @@ private fun DailyDto.toDomain(): List<DailyForecast> =
             precipitationProbabilityMax = precipitationProbabilityMax.getOrNull(i) ?: 0,
             uvIndexMax = uvIndexMax.getOrNull(i) ?: 0.0,
             condition = WeatherMapper.conditionFor(weatherCode.getOrNull(i) ?: UNMAPPED_WMO_CODE),
+            sunrise = sunrise.getOrNull(i)?.toLocalDateTimeOrNull(),
+            sunset = sunset.getOrNull(i)?.toLocalDateTimeOrNull(),
         )
     }
 

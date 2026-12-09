@@ -53,4 +53,7 @@ data class DailyDto(
     @SerialName("temperature_2m_min") val temperatureMin: List<Double?> = emptyList(),
     @SerialName("precipitation_probability_max") val precipitationProbabilityMax: List<Int?> = emptyList(),
     @SerialName("uv_index_max") val uvIndexMax: List<Double?> = emptyList(),
+    // Carimbos ISO locais (ex.: "2026-12-09T05:12"), alinhados com [time].
+    val sunrise: List<String?> = emptyList(),
+    val sunset: List<String?> = emptyList(),
 )
