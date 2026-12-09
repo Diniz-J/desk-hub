@@ -14,6 +14,13 @@ import com.deskhub.app.core.sync.SyncScheduler
 import com.deskhub.app.data.calendar.auth.AuthorizationStep
 import com.deskhub.app.data.calendar.auth.CalendarAuthClient
 import com.deskhub.app.data.calendar.sync.CalendarConflictResolver
+import com.deskhub.app.data.llm.AssistantConfigStore
+import com.deskhub.app.features.voice.llm.AssistantConfig
+import com.deskhub.app.features.voice.llm.LlmClient
+import com.deskhub.app.features.voice.llm.LlmMessage
+import com.deskhub.app.features.voice.llm.LlmPreset
+import com.deskhub.app.features.voice.llm.LlmRequest
+import com.deskhub.app.features.voice.llm.LlmRole
 import com.deskhub.app.domain.calendar.CalendarConnection
 import com.deskhub.app.domain.model.Calendar
 import com.deskhub.app.domain.model.CalendarEvent
@@ -65,6 +72,20 @@ data class CalendarUiState(
     val conflictCount: Int get() = conflicts.size
 }
 
+/**
+ * Estado da secao BYOK do assistente avancado (LLM). [saved] indica que ha config
+ * gravada; [testResult] traz a mensagem do ultimo "Test connection". A chave fica
+ * em [apiKey] so em memoria da tela — a persistencia e cifrada no store.
+ */
+data class AssistantUiState(
+    val baseUrl: String = "",
+    val apiKey: String = "",
+    val model: String = "",
+    val saved: Boolean = false,
+    val testing: Boolean = false,
+    val testResult: String? = null,
+)
+
 class SettingsViewModel(
     private val repository: PreferencesRepository,
     private val weatherRepository: WeatherRepository,
@@ -73,6 +94,8 @@ class SettingsViewModel(
     private val syncScheduler: SyncScheduler,
     private val conflictResolver: CalendarConflictResolver,
     private val calendarRepository: CalendarRepository,
+    private val assistantConfigStore: AssistantConfigStore,
+    private val llmClient: LlmClient,
 ) : ViewModel() {
     /** Calendarios da conta e quais estao selecionados para sincronizar. */
     val calendars: StateFlow<List<Calendar>> = calendarRepository.observeCalendars().stateIn(
@@ -91,6 +114,23 @@ class SettingsViewModel(
 
     private val _calendar = MutableStateFlow(CalendarUiState())
     val calendar: StateFlow<CalendarUiState> = _calendar.asStateFlow()
+
+    private val _assistant = MutableStateFlow(AssistantUiState())
+    val assistant: StateFlow<AssistantUiState> = _assistant.asStateFlow()
+
+    init {
+        // Carrega a config BYOK salva (se houver) para pre-preencher a tela.
+        assistantConfigStore.load()?.let { config ->
+            _assistant.update {
+                it.copy(
+                    baseUrl = config.baseUrl,
+                    apiKey = config.apiKey,
+                    model = config.model,
+                    saved = true,
+                )
+            }
+        }
+    }
 
     init {
         viewModelScope.launch {
@@ -228,6 +268,73 @@ class SettingsViewModel(
         }
     }
 
+    // --- Assistente avancado (BYOK) ---
+
+    fun onAssistantBaseUrlChange(value: String) =
+        _assistant.update { it.copy(baseUrl = value, testResult = null) }
+
+    fun onAssistantApiKeyChange(value: String) =
+        _assistant.update { it.copy(apiKey = value, testResult = null) }
+
+    fun onAssistantModelChange(value: String) =
+        _assistant.update { it.copy(model = value, testResult = null) }
+
+    /** Preenche base URL e a dica de modelo do preset; nao mexe na chave. */
+    fun applyAssistantPreset(preset: LlmPreset) = _assistant.update {
+        it.copy(
+            baseUrl = preset.baseUrl,
+            model = preset.modelHint,
+            testResult = null,
+        )
+    }
+
+    fun saveAssistant() {
+        val config = currentAssistantConfig()
+        if (!config.isUsable) {
+            _assistant.update { it.copy(testResult = "Fill in base URL, API key and model.") }
+            return
+        }
+        assistantConfigStore.save(config)
+        _assistant.update { it.copy(saved = true, testResult = "Configuration saved.") }
+    }
+
+    fun clearAssistant() {
+        assistantConfigStore.clear()
+        _assistant.value = AssistantUiState()
+    }
+
+    /** Envia um "ping" com a config atual (ainda que nao salva) e reporta o resultado. */
+    fun testAssistant() {
+        val config = currentAssistantConfig()
+        if (!config.isUsable) {
+            _assistant.update { it.copy(testResult = "Fill in base URL, API key and model.") }
+            return
+        }
+        _assistant.update { it.copy(testing = true, testResult = null) }
+        viewModelScope.launch {
+            val result = llmClient.chat(
+                LlmRequest(config, listOf(LlmMessage(LlmRole.USER, "ping"))),
+            )
+            _assistant.update {
+                it.copy(
+                    testing = false,
+                    testResult = result.fold(
+                        onSuccess = { response ->
+                            val reply = response.content?.trim()?.take(80)
+                            if (reply.isNullOrEmpty()) "Connected (no text in reply)." else "Connected: $reply"
+                        },
+                        onFailure = { e -> "Failed: ${e.message?.take(160) ?: "unknown error"}" },
+                    ),
+                )
+            }
+        }
+    }
+
+    private fun currentAssistantConfig(): AssistantConfig {
+        val s = _assistant.value
+        return AssistantConfig(s.baseUrl.trim(), s.apiKey.trim(), s.model.trim())
+    }
+
     class Factory(
         private val repository: PreferencesRepository,
         private val weatherRepository: WeatherRepository,
@@ -236,6 +343,8 @@ class SettingsViewModel(
         private val syncScheduler: SyncScheduler,
         private val conflictResolver: CalendarConflictResolver,
         private val calendarRepository: CalendarRepository,
+        private val assistantConfigStore: AssistantConfigStore,
+        private val llmClient: LlmClient,
     ) : ViewModelProvider.Factory {
         @Suppress("UNCHECKED_CAST")
         override fun <T : ViewModel> create(modelClass: Class<T>): T =
@@ -247,6 +356,8 @@ class SettingsViewModel(
                 syncScheduler,
                 conflictResolver,
                 calendarRepository,
+                assistantConfigStore,
+                llmClient,
             ) as T
     }
 

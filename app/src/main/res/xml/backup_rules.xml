@@ -7,4 +7,7 @@
          blob indecifravel: a leitura falha e a integracao fica travada ate
          limpar os dados. Fora do backup, o usuario so refaz o login. -->
     <exclude domain="sharedpref" path="spotify_tokens.xml" />
+    <!-- Config BYOK do assistente (chave do LLM): mesma razao do Spotify, a chave
+         fica cifrada com o Keystore local e nao viaja entre devices. -->
+    <exclude domain="sharedpref" path="assistant_config.xml" />
 </full-backup-content>
