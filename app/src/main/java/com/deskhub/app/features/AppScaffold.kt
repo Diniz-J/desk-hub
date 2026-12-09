@@ -21,6 +21,7 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
@@ -43,6 +44,7 @@ import com.deskhub.app.features.settings.SettingsScreen
 import com.deskhub.app.features.spotify.SpotifyScreen
 import com.deskhub.app.features.weather.WeatherScreen
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
 
 /**
@@ -89,6 +91,12 @@ fun AppScaffold(serviceLocator: ServiceLocator, modifier: Modifier = Modifier) {
         }
     }
 
+    // Tap-to-talk pode ser desligado nas config do assistente (preparando a wake
+    // word): desligado, o simbolo de voz da Home nao aparece.
+    val tapToTalkEnabled by remember(serviceLocator) {
+        serviceLocator.preferencesRepository.assistantPreferences.map { it.tapToTalkEnabled }
+    }.collectAsState(initial = true)
+
     val indicatorAlpha by animateFloatAsState(
         targetValue = if (awake) 1f else 0f,
         label = "indicatorAlpha",
@@ -112,7 +120,8 @@ fun AppScaffold(serviceLocator: ServiceLocator, modifier: Modifier = Modifier) {
             userScrollEnabled = awake,
         ) { page ->
             when (destinations[page]) {
-                DeskHubDestination.Home -> HomeScreen(serviceLocator, voiceButtonVisible = voiceVisible)
+                DeskHubDestination.Home ->
+                    HomeScreen(serviceLocator, voiceButtonVisible = voiceVisible && tapToTalkEnabled)
                 DeskHubDestination.Weather -> WeatherScreen(serviceLocator)
                 DeskHubDestination.Agenda -> AgendaScreen(serviceLocator)
                 DeskHubDestination.Notes -> NotesScreen(serviceLocator)
