@@ -20,6 +20,7 @@ import com.deskhub.app.data.calendar.auth.CalendarConnectionStore
 import com.deskhub.app.data.calendar.auth.GoogleCalendarAuthClient
 import com.deskhub.app.data.llm.AssistantConfigStore
 import com.deskhub.app.data.llm.OpenAiCompatLlmClient
+import com.deskhub.app.data.llm.OpenAiCompatSpeechSynthesizer
 import com.deskhub.app.data.repository.EventRepositoryImpl
 import com.deskhub.app.data.repository.NoteRepositoryImpl
 import com.deskhub.app.data.repository.TaskRepositoryImpl
@@ -33,6 +34,7 @@ import com.deskhub.app.data.spotify.SpotifyTokenManager
 import com.deskhub.app.data.spotify.SpotifyTokenStore
 import com.deskhub.app.data.voice.AndroidSpeechInput
 import com.deskhub.app.data.voice.AndroidSpeechOutput
+import com.deskhub.app.data.voice.RemoteSpeechOutput
 import com.deskhub.app.data.weather.GeocodingApi
 import com.deskhub.app.features.voice.IntentExecutor
 import com.deskhub.app.features.voice.RuleIntentParser
@@ -159,7 +161,13 @@ class ServiceLocator(context: Context) {
     val voiceAssistantFactory: VoiceAssistantViewModel.Factory by lazy {
         VoiceAssistantViewModel.Factory(
             speechInput = AndroidSpeechInput(appContext),
-            speechOutput = AndroidSpeechOutput(appContext),
+            // Voz neural (TTS via modelo de audio BYOK) quando o assistente esta
+            // configurado; cai no TTS do Android se nao, ou se a sintese falhar.
+            speechOutput = RemoteSpeechOutput(
+                loadConfig = assistantConfigStore::load,
+                synthesizer = OpenAiCompatSpeechSynthesizer(llmOkHttp, llmJson),
+                fallback = AndroidSpeechOutput(appContext),
+            ),
             parser = RuleIntentParser(),
             executor = IntentExecutor(eventRepository, taskRepository, noteRepository, weatherRepository),
             brain = AssistantBrain(
