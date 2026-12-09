@@ -40,11 +40,15 @@ abstract class DeskHubDatabase : RoomDatabase() {
 
         fun build(context: Context): DeskHubDatabase = Room
             .databaseBuilder(context.applicationContext, DeskHubDatabase::class.java, DB_NAME)
-            // Caminho de upgrade versionado preserva os dados do usuario. O
-            // fallback destrutivo fica so como rede de seguranca para esquemas
-            // antigos sem migracao conhecida (ex.: v1 pre-weather).
+            // Caminho de upgrade versionado preserva os dados do usuario.
+            // O destrutivo fica restrito ao v1 (schema pre-weather, sem migracao
+            // conhecida): so ali recriar o banco e aceitavel. Qualquer outra
+            // divergencia — gap de migracao futuro, hash de schema divergente ou
+            // downgrade — passa a falhar alto na abertura em vez de apagar os
+            // dados em silencio. Tasks e notas sao locais (sem sync), entao um
+            // wipe silencioso seria perda permanente.
             .addMigrations(MIGRATION_2_3, MIGRATION_3_4)
-            .fallbackToDestructiveMigration()
+            .fallbackToDestructiveMigrationFrom(1)
             .build()
     }
 }
