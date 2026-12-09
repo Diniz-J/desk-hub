@@ -33,6 +33,12 @@ fun interface VoiceBrain {
 /** Um turno de texto da conversa, para o historico multi-turno (sem tool scaffolding). */
 data class ConversationTurn(val role: LlmRole, val text: String)
 
+/**
+ * Identidade do assistente no prompt: [userName] e como ele trata a pessoa,
+ * [assistantName] e o nome dele. Vazios = prompt neutro (sem nome).
+ */
+data class AssistantPersona(val userName: String = "", val assistantName: String = "")
+
 /** Descreve uma acao destrutiva para o dialog de confirmacao. */
 data class ConfirmationRequest(
     val title: String,
@@ -53,6 +59,8 @@ class AssistantBrain(
     // Funcao (nao o store concreto) para o cerebro ficar puro e testavel em JVM.
     private val loadConfig: () -> AssistantConfig?,
     private val tools: List<VoiceTool>,
+    // Nome do usuario e do assistente para o prompt. Suspend porque vem do DataStore.
+    private val loadPersona: suspend () -> AssistantPersona = { AssistantPersona() },
     private val cache: IntentCache = InMemoryIntentCache(),
     private val clock: () -> LocalDateTime = { LocalDateTime.now() },
     // Teto de rodadas do loop: evita um modelo que fica pedindo ferramenta sem
@@ -75,7 +83,7 @@ class AssistantBrain(
 
         val config = loadConfig() ?: return null
 
-        val messages = mutableListOf(LlmMessage(LlmRole.SYSTEM, systemPrompt(clock())))
+        val messages = mutableListOf(LlmMessage(LlmRole.SYSTEM, systemPrompt(clock(), loadPersona())))
         // Historico da conversa (turnos de texto), depois o pedido atual.
         history.forEach { messages += LlmMessage(it.role, it.text) }
         messages += LlmMessage(LlmRole.USER, transcript)
@@ -154,12 +162,18 @@ class AssistantBrain(
             .getOrElse { "Erro ao executar '${tool.spec.name}': ${it.message}" }
     }
 
-    private fun systemPrompt(now: LocalDateTime): String {
+    private fun systemPrompt(now: LocalDateTime, persona: AssistantPersona): String {
         val quando = now.format(PROMPT_TIME_FMT)
+        val identidade = if (persona.assistantName.isNotBlank()) {
+            "Voce e o ${persona.assistantName}, o assistente de voz do DeskHub, um painel de mesa pessoal."
+        } else {
+            "Voce e o assistente de voz do DeskHub, um painel de mesa pessoal."
+        }
+        val tratamento = if (persona.userName.isNotBlank()) " Trate o usuario por ${persona.userName}." else ""
         return """
-            Voce e o assistente de voz do DeskHub, um painel de mesa pessoal. Responda
+            $identidade Responda
             SEMPRE em portugues do Brasil, em uma ou duas frases curtas, naturais para
-            serem faladas em voz alta (sem markdown, sem listas, sem emojis).
+            serem faladas em voz alta (sem markdown, sem listas, sem emojis).$tratamento
 
             Agora e $quando. Use isso para resolver datas relativas como "amanha" ou
             "sexta". Datas e horarios que voce passar para as ferramentas devem estar

@@ -40,6 +40,7 @@ import com.deskhub.app.features.voice.IntentExecutor
 import com.deskhub.app.features.voice.RuleIntentParser
 import com.deskhub.app.features.voice.VoiceAssistantViewModel
 import com.deskhub.app.features.voice.llm.AssistantBrain
+import com.deskhub.app.features.voice.llm.AssistantPersona
 import com.deskhub.app.features.voice.llm.InMemoryIntentCache
 import com.deskhub.app.features.voice.llm.defaultVoiceTools
 import com.deskhub.app.features.voice.llm.spotifyVoiceTools
@@ -52,6 +53,7 @@ import com.deskhub.app.domain.repository.TaskRepository
 import com.deskhub.app.domain.spotify.SpotifyRepository
 import com.deskhub.app.domain.weather.WeatherRepository
 import com.deskhub.app.features.voice.llm.LlmClient
+import kotlinx.coroutines.flow.first
 import kotlinx.serialization.json.Json
 import okhttp3.MediaType.Companion.toMediaType
 import okhttp3.OkHttpClient
@@ -179,6 +181,10 @@ class ServiceLocator(context: Context) {
                     noteRepository,
                     weatherRepository,
                 ) + spotifyVoiceTools(spotifyRepository),
+                loadPersona = {
+                    val prefs = preferencesRepository.assistantPreferences.first()
+                    AssistantPersona(userName = prefs.userName, assistantName = prefs.assistantName)
+                },
                 cache = InMemoryIntentCache(),
             ),
         )
