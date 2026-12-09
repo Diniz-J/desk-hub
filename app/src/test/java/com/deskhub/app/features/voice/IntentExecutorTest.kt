@@ -116,7 +116,7 @@ class IntentExecutorTest {
     }
 }
 
-private class FakeEventRepository : EventRepository {
+class FakeEventRepository : EventRepository {
     var saved: CalendarEvent? = null
     var upcoming: List<CalendarEvent> = emptyList()
     override fun observeAll(): Flow<List<CalendarEvent>> = flowOf(emptyList())
@@ -131,7 +131,7 @@ private class FakeEventRepository : EventRepository {
     override fun observeConflicts(): Flow<List<CalendarEvent>> = flowOf(emptyList())
 }
 
-private class FakeTaskRepository : TaskRepository {
+class FakeTaskRepository : TaskRepository {
     var saved: Task? = null
     var pending: List<Task> = emptyList()
     override fun observeAll(): Flow<List<Task>> = flowOf(emptyList())
@@ -141,15 +141,16 @@ private class FakeTaskRepository : TaskRepository {
     override suspend fun delete(id: Long) {}
 }
 
-private class FakeNoteRepository : NoteRepository {
+class FakeNoteRepository : NoteRepository {
     var saved: Note? = null
+    var upsertCount = 0
     override fun observeAll(): Flow<List<Note>> = flowOf(emptyList())
     override fun observeForDate(date: LocalDate): Flow<List<Note>> = flowOf(emptyList())
-    override suspend fun upsert(note: Note): Long { saved = note; return 1 }
+    override suspend fun upsert(note: Note): Long { saved = note; upsertCount++; return 1 }
     override suspend fun delete(id: Long) {}
 }
 
-private class FakeWeatherRepository : WeatherRepository {
+class FakeWeatherRepository : WeatherRepository {
     var location: WeatherLocation? = WeatherLocation("Nilópolis", "RJ", "Brasil", -22.8, -43.4)
     override suspend fun getSelectedLocation(): WeatherLocation? = location
     override suspend fun setSelectedLocation(location: WeatherLocation) {}

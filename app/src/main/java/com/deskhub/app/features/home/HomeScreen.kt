@@ -1,5 +1,9 @@
 package com.deskhub.app.features.home
 
+import android.Manifest
+import android.content.pm.PackageManager
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.RepeatMode
 import androidx.compose.animation.core.animateFloat
@@ -32,13 +36,18 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.core.content.ContextCompat
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import com.deskhub.app.core.design.DeskHubTheme
 import com.deskhub.app.di.ServiceLocator
+import com.deskhub.app.features.voice.VoiceAssistantViewModel
+import com.deskhub.app.features.voice.VoiceMicButton
+import com.deskhub.app.features.voice.VoiceState
 import com.deskhub.app.features.weather.WeatherIcon
 import com.deskhub.app.features.weather.weatherIconRes
 import java.time.Duration
@@ -62,13 +71,31 @@ fun HomeScreen(
         ),
     )
     val state by vm.uiState.collectAsStateWithLifecycle()
-    HomeContent(state = state, modifier = modifier)
+
+    val voiceVm: VoiceAssistantViewModel = viewModel(factory = serviceLocator.voiceAssistantFactory)
+    val voiceState by voiceVm.state.collectAsStateWithLifecycle()
+
+    // RECORD_AUDIO so na primeira vez: se ja concedida, fala direto; senao pede e,
+    // ao conceder, inicia o ciclo. Negar nao quebra nada (a tela segue igual).
+    val context = LocalContext.current
+    val permissionLauncher = rememberLauncherForActivityResult(
+        ActivityResultContracts.RequestPermission(),
+    ) { granted -> if (granted) voiceVm.onMicTap() }
+    val onMicTap: () -> Unit = {
+        val granted = ContextCompat.checkSelfPermission(context, Manifest.permission.RECORD_AUDIO) ==
+            PackageManager.PERMISSION_GRANTED
+        if (granted) voiceVm.onMicTap() else permissionLauncher.launch(Manifest.permission.RECORD_AUDIO)
+    }
+
+    HomeContent(state = state, voiceState = voiceState, onMicTap = onMicTap, modifier = modifier)
 }
 
 @Composable
 fun HomeContent(
     state: HomeUiState,
     modifier: Modifier = Modifier,
+    voiceState: VoiceState = VoiceState.IDLE,
+    onMicTap: () -> Unit = {},
 ) {
     val spacing = DeskHubTheme.spacing
 
@@ -107,6 +134,13 @@ fun HomeContent(
         AmbientRow(
             state = state,
             modifier = Modifier.align(Alignment.BottomStart),
+        )
+
+        // Botao de voz no canto inferior direito, no espaco livre abaixo do clima.
+        VoiceMicButton(
+            state = voiceState,
+            onClick = onMicTap,
+            modifier = Modifier.align(Alignment.BottomEnd),
         )
     }
 }
