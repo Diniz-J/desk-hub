@@ -36,8 +36,9 @@ import kotlin.math.sin
  *
  * As formas sao geradas uma unica vez (remember) como curvas suaves (Catmull-Rom
  * convertido em beziers); a animacao usa so transformacoes por frame (rotacao e
- * contra-rotacao, respiracao por escala e alpha), sem realocar path. O [state] so
- * modula a intensidade (um pouco mais de vida e brilho quando ativo).
+ * contra-rotacao, pulso por escala e alpha), sem realocar path. Cada [state] tem
+ * uma assinatura propria: repouso calmo, batida ritmica ao ouvir, giro rapido ao
+ * pensar e onda de fala ao responder.
  */
 @Composable
 fun VoiceMicButton(
@@ -50,29 +51,48 @@ fun VoiceMicButton(
     val palette = listOf(colors.accent, colors.accentSecondary, colors.textMuted)
     val baseAlpha = listOf(0.85f, 0.80f, 0.90f)
 
-    // 0 = repouso (calmo); perto de 1 = ativo (mais movimento e brilho).
-    val intensity = animateFloatAsState(
+    // Cada estado tem uma assinatura de movimento propria, com transicao suave:
+    // - spin: velocidade de rotacao dos contornos
+    // - glow: brilho base somado ao alpha
+    // - listen/speak: peso do pulso de "ouvindo" (batida) e de "falando" (onda)
+    val spin by animateFloatAsState(
+        targetValue = when (state) {
+            VoiceState.IDLE -> 1f
+            VoiceState.LISTENING -> 1.35f
+            VoiceState.THINKING -> 2.6f // giro rapido: "processando"
+            VoiceState.SPEAKING -> 1.5f
+        },
+        animationSpec = tween(600),
+        label = "voiceSpin",
+    )
+    val glow by animateFloatAsState(
         targetValue = when (state) {
             VoiceState.IDLE -> 0f
-            VoiceState.LISTENING -> 1f
-            VoiceState.THINKING -> 0.55f
-            VoiceState.SPEAKING -> 0.8f
+            VoiceState.LISTENING -> 0.22f
+            VoiceState.THINKING -> 0.12f
+            VoiceState.SPEAKING -> 0.18f
         },
-        animationSpec = tween(700),
-        label = "voiceIntensity",
+        animationSpec = tween(600),
+        label = "voiceGlow",
+    )
+    val listenAmt by animateFloatAsState(
+        targetValue = if (state == VoiceState.LISTENING) 1f else 0f,
+        animationSpec = tween(500),
+        label = "voiceListen",
+    )
+    val speakAmt by animateFloatAsState(
+        targetValue = if (state == VoiceState.SPEAKING) 1f else 0f,
+        animationSpec = tween(500),
+        label = "voiceSpeak",
     )
 
-    // Fase acumulada por frame: velocidade muda suave com a intensidade e a
-    // rotacao fica continua, sem saltos.
-    var phase by remember { mutableFloatStateOf(0f) }
+    // Relogio continuo em segundos; rotacao e pulsos derivam dele, sem saltos.
+    var t by remember { mutableFloatStateOf(0f) }
     LaunchedEffect(Unit) {
         var last = 0L
         while (true) {
             withFrameNanos { now ->
-                if (last != 0L) {
-                    val dt = (now - last) / 1_000_000_000f
-                    phase += dt * BASE_SPEED * (1f + 1.3f * intensity.value)
-                }
+                if (last != 0L) t += (now - last) / 1_000_000_000f
                 last = now
             }
         }
@@ -98,11 +118,18 @@ fun VoiceMicButton(
         val cx = size.width / 2f
         val cy = size.height / 2f
 
+        // Ouvindo: batida ritmica (pico marcado, elevado ao quadrado). Falando:
+        // onda composta de duas frequencias, dando o vaivem da fala.
+        val heart = (0.5f + 0.5f * sin(t * HEART_W)).let { it * it }
+        val talk = 0.5f + 0.5f * (0.6f * sin(t * TALK_W1) + 0.4f * sin(t * TALK_W2))
+        val scalePulse = listenAmt * 0.12f * heart + speakAmt * 0.05f * talk
+        val alphaPulse = listenAmt * 0.12f * heart + speakAmt * 0.12f * talk
+
         CONTOURS.forEachIndexed { i, c ->
-            val breathe = 1f + (0.02f + 0.03f * intensity.value) * sin(phase * c.breatheMul + c.phase)
+            val breathe = 1f + 0.02f * sin(t * BREATH_W * c.breatheMul + c.phase) + scalePulse
             val s = maxR * c.radiusFactor * breathe
             if (s <= 0f) return@forEachIndexed
-            val degrees = phase * c.rotationMul * (180f / PI_F)
+            val degrees = t * ROT_W * c.rotationMul * spin * (180f / PI_F)
             withTransform({
                 // Mesmo centro para os tres (concentricos); so a rotacao difere.
                 translate(cx, cy)
@@ -111,7 +138,7 @@ fun VoiceMicButton(
             }) {
                 drawPath(
                     path = basePaths[i],
-                    color = palette[i].copy(alpha = (baseAlpha[i] + 0.15f * intensity.value).coerceAtMost(1f)),
+                    color = palette[i].copy(alpha = (baseAlpha[i] + glow + alphaPulse).coerceAtMost(1f)),
                     // Largura dividida pela escala para o traco sair sempre fino.
                     style = Stroke(width = strokePx / s, cap = StrokeCap.Round),
                 )
@@ -139,7 +166,11 @@ private val CONTOURS = listOf(
     Contour(0.56f, 6, 0.070f, 2.4f, 0.50f, 2.4f),
 )
 
-private const val BASE_SPEED = 0.20f // rad/s em repouso
+private const val ROT_W = 0.5f // rad/s base de rotacao
+private const val BREATH_W = 1.2f // rad/s da respiracao de repouso
+private const val HEART_W = 6.9f // ~1.1 batidas/s ao ouvir
+private const val TALK_W1 = 12.6f // ~2.0 Hz da onda de fala
+private const val TALK_W2 = 20.7f // ~3.3 Hz da onda de fala
 private val PI_F = PI.toFloat()
 private val TWO_PI = (2.0 * PI).toFloat()
 
