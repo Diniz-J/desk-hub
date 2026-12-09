@@ -41,6 +41,9 @@ data class AssistantPreferences(
     val assistantName: String = "",
     val wakeWord: String = "",
     val wakeWordEnabled: Boolean = false,
+    // Lembrete falado antes de um evento (iniciativa de fala). Desligado por
+    // padrao: voz nao solicitada e intrusiva, a pessoa liga quando quiser.
+    val spokenRemindersEnabled: Boolean = false,
 )
 
 private val Context.dataStore: DataStore<Preferences> by preferencesDataStore(name = "desk_hub_prefs")
@@ -66,6 +69,7 @@ class PreferencesRepository(private val context: Context) : SyncTokenStore {
             assistantName = prefs[Keys.ASSISTANT_NAME].orEmpty(),
             wakeWord = prefs[Keys.WAKE_WORD].orEmpty(),
             wakeWordEnabled = prefs[Keys.WAKE_WORD_ENABLED] ?: false,
+            spokenRemindersEnabled = prefs[Keys.SPOKEN_REMINDERS] ?: false,
         )
     }
 
@@ -87,6 +91,10 @@ class PreferencesRepository(private val context: Context) : SyncTokenStore {
 
     suspend fun setWakeWordEnabled(enabled: Boolean) {
         context.dataStore.edit { it[Keys.WAKE_WORD_ENABLED] = enabled }
+    }
+
+    suspend fun setSpokenRemindersEnabled(enabled: Boolean) {
+        context.dataStore.edit { it[Keys.SPOKEN_REMINDERS] = enabled }
     }
 
     suspend fun setThemeMode(mode: ThemeMode) {
@@ -154,6 +162,7 @@ class PreferencesRepository(private val context: Context) : SyncTokenStore {
         val ASSISTANT_NAME = stringPreferencesKey("assistant_name")
         val WAKE_WORD = stringPreferencesKey("assistant_wake_word")
         val WAKE_WORD_ENABLED = booleanPreferencesKey("assistant_wake_word_enabled")
+        val SPOKEN_REMINDERS = booleanPreferencesKey("assistant_spoken_reminders_enabled")
 
         // Cursor e marca de full sync por calendario: a chave inclui o calendarId.
         fun syncToken(calendarId: String) =

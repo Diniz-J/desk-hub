@@ -11,11 +11,15 @@ import com.deskhub.app.features.voice.llm.VoiceBrain
 import com.deskhub.app.features.voice.wakeword.NoopWakeWordDetector
 import com.deskhub.app.features.voice.wakeword.WakeWordDetector
 import com.deskhub.app.features.voice.wakeword.WakeWordStatus
+import com.deskhub.app.domain.model.CalendarEvent
 import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import java.time.Duration
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.emptyFlow
+import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.launch
 import java.time.LocalDateTime
 
@@ -39,10 +43,17 @@ class VoiceAssistantViewModel(
     // escuta por wake word simplesmente nao dispara nada.
     private val wakeDetector: WakeWordDetector = NoopWakeWordDetector,
     private val now: () -> LocalDateTime = { LocalDateTime.now() },
+    // Eventos futuros observados pelo lembrete falado; vazio desliga na pratica.
+    private val upcomingEvents: Flow<List<CalendarEvent>> = emptyFlow(),
+    // Se o lembrete falado esta ligado (preferencia do board). Default desligado.
+    private val remindersEnabled: Flow<Boolean> = flowOf(false),
 ) : ViewModel() {
 
     // Se a escuta por wake word esta ligada (para retomar o detector apos cada ciclo).
     private var wakeListening = false
+
+    // Garante que o lembrete falado so e iniciado uma vez.
+    private var remindersStarted = false
 
     /** Estado da escuta por wake word (preparando/ouvindo/erro), para o board mostrar. */
     val wakeWordStatus: StateFlow<WakeWordStatus> = wakeDetector.status
@@ -200,6 +211,38 @@ class VoiceAssistantViewModel(
         }
     }
 
+    /**
+     * Inicia o lembrete falado por iniciativa (fala um evento proximo quando
+     * ocioso, fora do silencio noturno). Idempotente. Chamado pela UI, nao pelo
+     * [init]: o ticker e um loop continuo que, no construtor, travaria os testes
+     * do ViewModel — e so o app real precisa dele.
+     */
+    fun startProactiveReminders() {
+        if (remindersStarted) return
+        remindersStarted = true
+        viewModelScope.launch {
+            ProactiveReminder(
+                upcomingEvents = upcomingEvents,
+                enabled = remindersEnabled,
+                speak = ::speakProactively,
+                isIdle = { _state.value == VoiceState.IDLE },
+            ).run()
+        }
+    }
+
+    // Fala um lembrete por iniciativa propria. So quando ocioso (dupla checagem
+    // contra corrida com um toque); marca SPEAKING para o toque nao interromper.
+    private suspend fun speakProactively(text: String) {
+        if (_state.value != VoiceState.IDLE) return
+        _state.value = VoiceState.SPEAKING
+        _lastMessage.value = text
+        try {
+            speechOutput.speak(text)
+        } finally {
+            _state.value = VoiceState.IDLE
+        }
+    }
+
     class Factory(
         private val speechInput: SpeechInput,
         private val speechOutput: SpeechOutput,
@@ -207,10 +250,21 @@ class VoiceAssistantViewModel(
         private val executor: IntentExecutor,
         private val brain: VoiceBrain,
         private val wakeDetector: WakeWordDetector = NoopWakeWordDetector,
+        private val upcomingEvents: Flow<List<CalendarEvent>> = emptyFlow(),
+        private val remindersEnabled: Flow<Boolean> = flowOf(false),
     ) : ViewModelProvider.Factory {
         @Suppress("UNCHECKED_CAST")
         override fun <T : ViewModel> create(modelClass: Class<T>): T =
-            VoiceAssistantViewModel(speechInput, speechOutput, parser, executor, brain, wakeDetector) as T
+            VoiceAssistantViewModel(
+                speechInput,
+                speechOutput,
+                parser,
+                executor,
+                brain,
+                wakeDetector,
+                upcomingEvents = upcomingEvents,
+                remindersEnabled = remindersEnabled,
+            ) as T
     }
 
     private companion object {

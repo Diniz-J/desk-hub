@@ -82,6 +82,7 @@ fun AssistantScreen(serviceLocator: ServiceLocator, modifier: Modifier = Modifie
         onAssistantName = boardVm::setAssistantName,
         onWakeWord = boardVm::setWakeWord,
         onWakeWordEnabled = boardVm::setWakeWordEnabled,
+        onSpokenReminders = boardVm::setSpokenReminders,
         modifier = modifier,
     )
 }
@@ -100,6 +101,7 @@ fun AssistantBoard(
     onAssistantName: (String) -> Unit = {},
     onWakeWord: (String) -> Unit = {},
     onWakeWordEnabled: (Boolean) -> Unit = {},
+    onSpokenReminders: (Boolean) -> Unit = {},
 ) {
     val colors = DeskHubTheme.colors
     val typography = DeskHubTheme.typography
@@ -185,6 +187,13 @@ fun AssistantBoard(
                 description = "Acorda o assistente ao ouvir a frase, sem tocar. Baixa a voz no 1o uso.",
                 checked = ui.prefs.wakeWordEnabled,
                 onCheckedChange = onWakeWordEnabled,
+            )
+            Spacer(Modifier.height(spacing.sm))
+            BoardToggleRow(
+                title = "Lembrete falado",
+                description = "Avisa por voz 15 min antes de um evento. Em silencio das 21h as 6h.",
+                checked = ui.prefs.spokenRemindersEnabled,
+                onCheckedChange = onSpokenReminders,
             )
         }
     }

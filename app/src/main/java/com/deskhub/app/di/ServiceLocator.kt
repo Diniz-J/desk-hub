@@ -55,7 +55,9 @@ import com.deskhub.app.domain.spotify.SpotifyRepository
 import com.deskhub.app.domain.weather.WeatherRepository
 import com.deskhub.app.features.voice.llm.LlmClient
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.runBlocking
+import java.time.Instant
 import kotlinx.serialization.json.Json
 import okhttp3.MediaType.Companion.toMediaType
 import okhttp3.OkHttpClient
@@ -196,6 +198,9 @@ class ServiceLocator(context: Context) {
                 okHttp = llmOkHttp,
                 phrase = { runBlocking { preferencesRepository.assistantPreferences.first().wakeWord } },
             ),
+            // Lembrete falado: observa os eventos futuros e o toggle do board.
+            upcomingEvents = eventRepository.observeUpcoming(Instant.now()),
+            remindersEnabled = preferencesRepository.assistantPreferences.map { it.spokenRemindersEnabled },
         )
     }
 
