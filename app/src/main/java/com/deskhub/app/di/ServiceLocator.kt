@@ -40,6 +40,7 @@ import com.deskhub.app.features.voice.VoiceAssistantViewModel
 import com.deskhub.app.features.voice.llm.AssistantBrain
 import com.deskhub.app.features.voice.llm.InMemoryIntentCache
 import com.deskhub.app.features.voice.llm.defaultVoiceTools
+import com.deskhub.app.features.voice.llm.spotifyVoiceTools
 import com.deskhub.app.data.weather.WeatherApi
 import com.deskhub.app.data.weather.WeatherRepositoryImpl
 import com.deskhub.app.domain.repository.CalendarRepository
@@ -169,7 +170,7 @@ class ServiceLocator(context: Context) {
                     taskRepository,
                     noteRepository,
                     weatherRepository,
-                ),
+                ) + spotifyVoiceTools(spotifyRepository),
                 cache = InMemoryIntentCache(),
             ),
         )

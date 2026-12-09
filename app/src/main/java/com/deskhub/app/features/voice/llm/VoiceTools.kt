@@ -57,9 +57,9 @@ fun defaultVoiceTools(
 )
 
 // Parser dos argumentos: tolerante a chaves extras e a JSON "solto" de alguns modelos.
-private val argsJson = Json { ignoreUnknownKeys = true; isLenient = true }
+internal val argsJson = Json { ignoreUnknownKeys = true; isLenient = true }
 
-private inline fun <reified T> parseArgs(raw: String, fallback: () -> T): T =
+internal inline fun <reified T> parseArgs(raw: String, fallback: () -> T): T =
     raw.takeIf { it.isNotBlank() }?.let {
         runCatching { argsJson.decodeFromString<T>(it) }.getOrNull()
     } ?: fallback()
@@ -514,24 +514,24 @@ private suspend fun findEvent(events: EventRepository, id: Long): CalendarEvent?
 
 // --- Helpers de schema ---
 
-private fun objectSchema(required: List<String>, properties: Map<String, JsonObject>): JsonObject =
+internal fun objectSchema(required: List<String>, properties: Map<String, JsonObject>): JsonObject =
     buildJsonObject {
         put("type", "object")
         put("properties", JsonObject(properties))
         putJsonArray("required") { required.forEach { add(it) } }
     }
 
-private fun stringProp(description: String): JsonObject = buildJsonObject {
+internal fun stringProp(description: String): JsonObject = buildJsonObject {
     put("type", "string")
     put("description", description)
 }
 
-private fun integerProp(description: String): JsonObject = buildJsonObject {
+internal fun integerProp(description: String): JsonObject = buildJsonObject {
     put("type", "integer")
     put("description", description)
 }
 
-private fun enumProp(description: String, values: List<String>): JsonObject = buildJsonObject {
+internal fun enumProp(description: String, values: List<String>): JsonObject = buildJsonObject {
     put("type", "string")
     put("description", description)
     putJsonArray("enum") { values.forEach { add(it) } }
