@@ -48,6 +48,7 @@ fun defaultVoiceTools(
     CompleteTaskTool(taskRepository),
     CreateNoteTool(noteRepository, now),
     QueryNotesTool(noteRepository),
+    SearchNotesTool(noteRepository),
     QueryWeatherTool(weatherRepository),
     // Destrutivas (fatia 3): passam pelo ConfirmDialog antes de executar.
     UpdateEventTool(eventRepository, zone),
@@ -288,6 +289,50 @@ private class QueryNotesTool(
     }
 
     private companion object { const val MAX_NOTES = 10 }
+}
+
+private class SearchNotesTool(
+    private val notes: NoteRepository,
+) : VoiceTool {
+    @Serializable private data class Args(val query: String = "")
+
+    override val spec = LlmToolSpec(
+        name = "search_notes",
+        description = "Busca nas notas por assunto (ignora acento e maiuscula) e devolve as que casam, com ids.",
+        parametersSchema = objectSchema(
+            required = listOf("query"),
+            properties = mapOf("query" to stringProp("O assunto a procurar nas notas.")),
+        ),
+    )
+
+    override suspend fun execute(argumentsJson: String): String {
+        val query = parseArgs(argumentsJson) { Args() }.query
+        // Reusa a normalizacao do cache (lower, sem acento, so alfanumerico) tanto na
+        // query quanto no texto da nota: a busca fica insensivel a acento/maiuscula.
+        val terms = normalizeTranscript(query).split(" ").filter { it.isNotBlank() }
+        if (terms.isEmpty()) return "Diga o que procurar nas notas."
+        // Dataset pessoal e pequeno: carregar tudo e filtrar/ranquear em memoria basta.
+        // Ranqueia pela quantidade de termos presentes no texto da nota; so entra quem
+        // casa ao menos um.
+        val hits = notes.observeAll().first()
+            .map { note -> note to termsMatched(note, terms) }
+            .filter { (_, matched) -> matched > 0 }
+            .sortedByDescending { (_, matched) -> matched }
+            .take(MAX_RESULTS)
+            .map { (note, _) -> note }
+        if (hits.isEmpty()) return "Nenhuma nota sobre \"$query\"."
+        return "Encontrei: " + hits.joinToString("; ") { note ->
+            val label = note.title?.takeIf { it.isNotBlank() } ?: note.content.take(60)
+            "[id=${note.id}] $label"
+        } + "."
+    }
+
+    private fun termsMatched(note: Note, terms: List<String>): Int {
+        val haystack = normalizeTranscript("${note.title.orEmpty()} ${note.content}")
+        return terms.count { haystack.contains(it) }
+    }
+
+    private companion object { const val MAX_RESULTS = 5 }
 }
 
 // --- Clima ---
