@@ -10,7 +10,6 @@ import androidx.core.view.WindowInsetsCompat
 import androidx.core.view.WindowInsetsControllerCompat
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.foundation.layout.systemBarsPadding
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
@@ -49,10 +48,14 @@ class MainActivity : ComponentActivity() {
             DeskHubTheme(colors = prefs.palette.scheme().colorsFor(phase)) {
                 AppScaffold(
                     serviceLocator = serviceLocator,
+                    // Sem systemBarsPadding: o app e imersivo (barras escondidas =
+                    // inset 0, padding 0). Quando o indicador de privacidade do
+                    // microfone forca a status bar a aparecer por instantes, esse
+                    // padding reflowava todo o layout (flicker). Cada tela ja aplica
+                    // o proprio padding de conteudo.
                     modifier = Modifier
                         .fillMaxSize()
-                        .background(DeskHubTheme.colors.background)
-                        .systemBarsPadding(),
+                        .background(DeskHubTheme.colors.background),
                 )
             }
         }

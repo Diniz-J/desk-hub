@@ -53,6 +53,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
+import com.deskhub.app.core.design.ConfirmDialog
 import com.deskhub.app.core.design.DeskHubTheme
 import com.deskhub.app.di.ServiceLocator
 import com.deskhub.app.domain.model.CalendarEvent
@@ -116,6 +117,24 @@ fun AgendaContent(
     // Evento recorrente pendente de exclusao: abre o dialogo "esta / a serie".
     var pendingDelete by remember { mutableStateOf<CalendarEvent?>(null) }
 
+    // Confirmacoes ("tem certeza?") de exclusao e de descartar edicoes.
+    var pendingTaskDelete by remember { mutableStateOf<Task?>(null) }
+    var pendingEventDelete by remember { mutableStateOf<CalendarEvent?>(null) }
+    // Depois de escolher "esta / a serie", confirma antes de excluir de fato.
+    var pendingSeriesConfirm by remember { mutableStateOf<Pair<String, () -> Unit>?>(null) }
+    var confirmCancel by remember { mutableStateOf(false) }
+
+    // Snapshot do estado inicial do composer (por sessao) para so confirmar o
+    // cancelamento quando houver mudanca nao salva (igualdade do data class).
+    val composing = state.composing
+    val composerSession = when (val c = composing) {
+        null -> "none"
+        is Composing.NewTask -> "task"
+        is Composing.NewEvent -> "event-${c.editing?.id ?: "new"}"
+    }
+    val initialComposing = remember(composerSession) { composing }
+    val composerDirty = composing != null && composing != initialComposing
+
     Column(
         modifier = modifier
             .fillMaxSize()
@@ -134,7 +153,8 @@ fun AgendaContent(
                 composing = c,
                 onUpdate = onUpdateComposing,
                 onSave = onSaveComposing,
-                onCancel = onCancelComposing,
+                // So pergunta se houver algo nao salvo; senao cancela direto.
+                onCancel = { if (composerDirty) confirmCancel = true else onCancelComposing() },
             )
             Spacer(Modifier.height(spacing.lg))
         }
@@ -159,8 +179,8 @@ fun AgendaContent(
                         editable = state.isEditable(event),
                         calendarColorHex = state.colorHexFor(event),
                         onEdit = { onStartEditEvent(event) },
-                        // Serie pede confirmacao (esta / toda a serie); avulso exclui direto.
-                        onDelete = { if (event.seriesId != null) pendingDelete = event else onDeleteEvent(event) },
+                        // Serie: dialogo "esta / toda a serie"; avulso: confirma e exclui.
+                        onDelete = { if (event.seriesId != null) pendingDelete = event else pendingEventDelete = event },
                     )
                 }
             }
@@ -181,7 +201,7 @@ fun AgendaContent(
                     TaskRow(
                         task = task,
                         onToggle = { onToggleTask(task) },
-                        onDelete = { onDeleteTask(task) },
+                        onDelete = { pendingTaskDelete = task },
                     )
                 }
             }
@@ -189,9 +209,56 @@ fun AgendaContent(
 
         pendingDelete?.let { event ->
             RecurringDeleteDialog(
-                onThisEvent = { onDeleteEvent(event); pendingDelete = null },
-                onWholeSeries = { event.seriesId?.let(onDeleteEventSeries); pendingDelete = null },
+                // Escolheu o escopo: agora confirma antes de excluir de fato.
+                onThisEvent = {
+                    pendingSeriesConfirm = Pair("this event") { onDeleteEvent(event) }
+                    pendingDelete = null
+                },
+                onWholeSeries = {
+                    pendingSeriesConfirm = Pair("the whole series") { event.seriesId?.let(onDeleteEventSeries) }
+                    pendingDelete = null
+                },
                 onDismiss = { pendingDelete = null },
+            )
+        }
+
+        pendingTaskDelete?.let { task ->
+            ConfirmDialog(
+                title = "Delete task",
+                message = "Delete \"${task.title}\"?",
+                confirmLabel = "Delete",
+                onConfirm = { onDeleteTask(task); pendingTaskDelete = null },
+                onDismiss = { pendingTaskDelete = null },
+            )
+        }
+
+        pendingEventDelete?.let { event ->
+            ConfirmDialog(
+                title = "Delete event",
+                message = "Delete \"${event.title}\"?",
+                confirmLabel = "Delete",
+                onConfirm = { onDeleteEvent(event); pendingEventDelete = null },
+                onDismiss = { pendingEventDelete = null },
+            )
+        }
+
+        pendingSeriesConfirm?.let { (scope, action) ->
+            ConfirmDialog(
+                title = "Delete event",
+                message = "Delete $scope?",
+                confirmLabel = "Delete",
+                onConfirm = { action(); pendingSeriesConfirm = null },
+                onDismiss = { pendingSeriesConfirm = null },
+            )
+        }
+
+        if (confirmCancel) {
+            ConfirmDialog(
+                title = "Discard changes?",
+                message = "Your unsaved changes will be lost.",
+                confirmLabel = "Discard",
+                onConfirm = { onCancelComposing(); confirmCancel = false },
+                onDismiss = { confirmCancel = false },
             )
         }
     }

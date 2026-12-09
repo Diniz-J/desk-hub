@@ -78,6 +78,17 @@ fun AppScaffold(serviceLocator: ServiceLocator, modifier: Modifier = Modifier) {
         }
     }
 
+    // O simbolo de voz segue o mesmo toque, mas com janela propria (mais longa):
+    // aparece ao tocar e some sozinho apos VOICE_TIMEOUT_MS parado.
+    var voiceVisible by remember { mutableStateOf(false) }
+    LaunchedEffect(poke) {
+        if (poke > 0) {
+            voiceVisible = true
+            delay(VOICE_TIMEOUT_MS)
+            voiceVisible = false
+        }
+    }
+
     val indicatorAlpha by animateFloatAsState(
         targetValue = if (awake) 1f else 0f,
         label = "indicatorAlpha",
@@ -101,7 +112,7 @@ fun AppScaffold(serviceLocator: ServiceLocator, modifier: Modifier = Modifier) {
             userScrollEnabled = awake,
         ) { page ->
             when (destinations[page]) {
-                DeskHubDestination.Home -> HomeScreen(serviceLocator)
+                DeskHubDestination.Home -> HomeScreen(serviceLocator, voiceButtonVisible = voiceVisible)
                 DeskHubDestination.Weather -> WeatherScreen(serviceLocator)
                 DeskHubDestination.Agenda -> AgendaScreen(serviceLocator)
                 DeskHubDestination.Notes -> NotesScreen(serviceLocator)
@@ -123,6 +134,7 @@ fun AppScaffold(serviceLocator: ServiceLocator, modifier: Modifier = Modifier) {
 }
 
 private const val IDLE_TIMEOUT_MS = 6_000L
+private const val VOICE_TIMEOUT_MS = 15_000L
 
 @Composable
 private fun PageIndicator(

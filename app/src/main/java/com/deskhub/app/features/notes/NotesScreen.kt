@@ -28,6 +28,9 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -37,6 +40,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
+import com.deskhub.app.core.design.ConfirmDialog
 import com.deskhub.app.core.design.DeskHubTheme
 import com.deskhub.app.di.ServiceLocator
 import com.deskhub.app.domain.model.Note
@@ -77,6 +81,17 @@ fun NotesContent(
     val typography = DeskHubTheme.typography
     val colors = DeskHubTheme.colors
 
+    // Confirmacoes: excluir nota e descartar edicao nao salva.
+    var pendingNoteDelete by remember { mutableStateOf<Note?>(null) }
+    var confirmCancel by remember { mutableStateOf(false) }
+
+    // Snapshot do estado inicial do editor (por sessao) para so confirmar o
+    // cancelamento quando houver mudanca nao salva.
+    val editing = state.editing
+    val editorSession = editing?.let { "note-${it.id ?: "new"}" } ?: "none"
+    val initialEditing = remember(editorSession) { editing }
+    val editorDirty = editing != null && editing != initialEditing
+
     Column(
         modifier = modifier
             .fillMaxSize()
@@ -92,7 +107,8 @@ fun NotesContent(
                 onTitleChange = onTitleChange,
                 onContentChange = onContentChange,
                 onSave = onSave,
-                onCancel = onCancel,
+                // So pergunta se houver algo nao salvo; senao cancela direto.
+                onCancel = { if (editorDirty) confirmCancel = true else onCancel() },
             )
             Spacer(Modifier.height(spacing.lg))
         }
@@ -112,10 +128,31 @@ fun NotesContent(
                     NoteRow(
                         note = note,
                         onClick = { onStartEdit(note) },
-                        onDelete = { onDelete(note) },
+                        onDelete = { pendingNoteDelete = note },
                     )
                 }
             }
+        }
+
+        pendingNoteDelete?.let { note ->
+            val label = note.title?.takeIf { it.isNotBlank() }
+            ConfirmDialog(
+                title = "Delete note",
+                message = label?.let { "Delete \"$it\"?" } ?: "Delete this note?",
+                confirmLabel = "Delete",
+                onConfirm = { onDelete(note); pendingNoteDelete = null },
+                onDismiss = { pendingNoteDelete = null },
+            )
+        }
+
+        if (confirmCancel) {
+            ConfirmDialog(
+                title = "Discard changes?",
+                message = "Your unsaved changes will be lost.",
+                confirmLabel = "Discard",
+                onConfirm = { onCancel(); confirmCancel = false },
+                onDismiss = { confirmCancel = false },
+            )
         }
     }
 }

@@ -29,7 +29,12 @@ import com.deskhub.app.data.spotify.SpotifyRepositoryImpl
 import com.deskhub.app.data.spotify.SpotifyTokenAuthenticator
 import com.deskhub.app.data.spotify.SpotifyTokenManager
 import com.deskhub.app.data.spotify.SpotifyTokenStore
+import com.deskhub.app.data.voice.AndroidSpeechInput
+import com.deskhub.app.data.voice.AndroidSpeechOutput
 import com.deskhub.app.data.weather.GeocodingApi
+import com.deskhub.app.features.voice.IntentExecutor
+import com.deskhub.app.features.voice.RuleIntentParser
+import com.deskhub.app.features.voice.VoiceAssistantViewModel
 import com.deskhub.app.data.weather.WeatherApi
 import com.deskhub.app.data.weather.WeatherRepositoryImpl
 import com.deskhub.app.domain.repository.CalendarRepository
@@ -138,6 +143,15 @@ class ServiceLocator(context: Context) {
 
     val weatherRepository: WeatherRepository =
         WeatherRepositoryImpl(weatherApi, geocodingApi, database.weatherDao(), json)
+
+    // Voz (Fase 1): STT/TTS do Android + parser/executor puros por cima dos
+    // repositories existentes. Sem backend.
+    val voiceAssistantFactory: VoiceAssistantViewModel.Factory = VoiceAssistantViewModel.Factory(
+        speechInput = AndroidSpeechInput(appContext),
+        speechOutput = AndroidSpeechOutput(appContext),
+        parser = RuleIntentParser(),
+        executor = IntentExecutor(eventRepository, taskRepository, noteRepository, weatherRepository),
+    )
 
     // Spotify. Dois Retrofit: o de auth (accounts.spotify.com) nao leva
     // interceptor, para o refresh nao recair sobre si mesmo; o da Web API leva
