@@ -18,6 +18,8 @@ import com.deskhub.app.data.calendar.sync.CalendarSyncEngine
 import com.deskhub.app.data.calendar.sync.WorkManagerSyncScheduler
 import com.deskhub.app.data.calendar.auth.CalendarConnectionStore
 import com.deskhub.app.data.calendar.auth.GoogleCalendarAuthClient
+import com.deskhub.app.data.llm.AssistantConfigStore
+import com.deskhub.app.data.llm.OpenAiCompatLlmClient
 import com.deskhub.app.data.repository.EventRepositoryImpl
 import com.deskhub.app.data.repository.NoteRepositoryImpl
 import com.deskhub.app.data.repository.TaskRepositoryImpl
@@ -43,11 +45,13 @@ import com.deskhub.app.domain.repository.NoteRepository
 import com.deskhub.app.domain.repository.TaskRepository
 import com.deskhub.app.domain.spotify.SpotifyRepository
 import com.deskhub.app.domain.weather.WeatherRepository
+import com.deskhub.app.features.voice.llm.LlmClient
 import kotlinx.serialization.json.Json
 import okhttp3.MediaType.Companion.toMediaType
 import okhttp3.OkHttpClient
 import retrofit2.Retrofit
 import retrofit2.converter.kotlinx.serialization.asConverterFactory
+import java.util.concurrent.TimeUnit
 
 /**
  * Lightweight dependency wiring. The product is small enough that Hilt would
@@ -198,6 +202,32 @@ class ServiceLocator(context: Context) {
             redirectUri = BuildConfig.SPOTIFY_REDIRECT_URI,
         )
     }
+
+    // Assistente avancado (Fase 2). Config BYOK cifrada e cliente OpenAI-compat.
+    // Preguicoso: so monta quando a tela de Settings ou o cerebro de voz pede, e
+    // o store abre o Keystore (trabalho que nao pertence ao cold start).
+    val assistantConfigStore: AssistantConfigStore by lazy { AssistantConfigStore(appContext) }
+
+    // encodeDefaults=true para mandar "type":"function" nas tools; explicitNulls=
+    // false para omitir campos nulos. Separado do [json] do resto (que nao quer
+    // encodeDefaults).
+    private val llmJson = Json {
+        ignoreUnknownKeys = true
+        encodeDefaults = true
+        explicitNulls = false
+    }
+
+    // Timeouts folgados: uma volta de LLM (ainda mais com tool-calling na fatia 2)
+    // pode levar dezenas de segundos.
+    private val llmOkHttp: OkHttpClient by lazy {
+        OkHttpClient.Builder()
+            .connectTimeout(15, TimeUnit.SECONDS)
+            .readTimeout(60, TimeUnit.SECONDS)
+            .callTimeout(90, TimeUnit.SECONDS)
+            .build()
+    }
+
+    val llmClient: LlmClient by lazy { OpenAiCompatLlmClient(llmOkHttp, llmJson) }
 
     private companion object {
         const val GOOGLE_CALENDAR_BASE_URL = "https://www.googleapis.com/calendar/v3/"

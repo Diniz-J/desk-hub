@@ -40,6 +40,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -55,6 +56,7 @@ import com.deskhub.app.di.ServiceLocator
 import com.deskhub.app.domain.calendar.CalendarConnection
 import com.deskhub.app.domain.model.Calendar
 import com.deskhub.app.domain.weather.WeatherLocation
+import com.deskhub.app.features.voice.llm.LlmPreset
 
 @Composable
 fun SettingsScreen(serviceLocator: ServiceLocator, modifier: Modifier = Modifier) {
@@ -67,12 +69,15 @@ fun SettingsScreen(serviceLocator: ServiceLocator, modifier: Modifier = Modifier
             serviceLocator.syncScheduler,
             serviceLocator.calendarConflictResolver,
             serviceLocator.calendarRepository,
+            serviceLocator.assistantConfigStore,
+            serviceLocator.llmClient,
         ),
     )
     val prefs by vm.preferences.collectAsStateWithLifecycle()
     val weatherLocation by vm.weatherLocation.collectAsStateWithLifecycle()
     val calendar by vm.calendar.collectAsStateWithLifecycle()
     val calendars by vm.calendars.collectAsStateWithLifecycle()
+    val assistant by vm.assistant.collectAsStateWithLifecycle()
 
     // Lanca o consentimento do Google quando o ViewModel pede, via o PendingIntent
     // do Identity Services; o resultado volta para completar a autorizacao.
@@ -92,6 +97,7 @@ fun SettingsScreen(serviceLocator: ServiceLocator, modifier: Modifier = Modifier
         weatherLocation = weatherLocation,
         calendar = calendar,
         calendars = calendars,
+        assistant = assistant,
         onToggleCalendar = vm::toggleCalendar,
         onSelectTheme = vm::setThemeMode,
         onSelectPalette = vm::setPalette,
@@ -104,6 +110,13 @@ fun SettingsScreen(serviceLocator: ServiceLocator, modifier: Modifier = Modifier
         onSyncNow = vm::syncNow,
         onKeepLocal = vm::keepLocalVersion,
         onKeepGoogle = vm::keepGoogleVersion,
+        onAssistantBaseUrlChange = vm::onAssistantBaseUrlChange,
+        onAssistantApiKeyChange = vm::onAssistantApiKeyChange,
+        onAssistantModelChange = vm::onAssistantModelChange,
+        onApplyAssistantPreset = vm::applyAssistantPreset,
+        onSaveAssistant = vm::saveAssistant,
+        onTestAssistant = vm::testAssistant,
+        onClearAssistant = vm::clearAssistant,
         modifier = modifier,
     )
 }
@@ -114,6 +127,7 @@ fun SettingsContent(
     weatherLocation: WeatherLocationUiState,
     calendar: CalendarUiState,
     calendars: List<Calendar>,
+    assistant: AssistantUiState,
     onToggleCalendar: (String, Boolean) -> Unit,
     onSelectTheme: (ThemeMode) -> Unit,
     onSelectPalette: (ColorPalette) -> Unit,
@@ -126,6 +140,13 @@ fun SettingsContent(
     onSyncNow: () -> Unit,
     onKeepLocal: (Long) -> Unit,
     onKeepGoogle: (Long) -> Unit,
+    onAssistantBaseUrlChange: (String) -> Unit,
+    onAssistantApiKeyChange: (String) -> Unit,
+    onAssistantModelChange: (String) -> Unit,
+    onApplyAssistantPreset: (LlmPreset) -> Unit,
+    onSaveAssistant: () -> Unit,
+    onTestAssistant: () -> Unit,
+    onClearAssistant: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
     val colors = DeskHubTheme.colors
@@ -196,6 +217,20 @@ fun SettingsContent(
             onSyncNow = onSyncNow,
             onKeepLocal = onKeepLocal,
             onKeepGoogle = onKeepGoogle,
+        )
+
+        Spacer(Modifier.height(spacing.xl))
+
+        SectionLabel("Voice assistant")
+        AssistantSection(
+            state = assistant,
+            onBaseUrlChange = onAssistantBaseUrlChange,
+            onApiKeyChange = onAssistantApiKeyChange,
+            onModelChange = onAssistantModelChange,
+            onApplyPreset = onApplyAssistantPreset,
+            onSave = onSaveAssistant,
+            onTest = onTestAssistant,
+            onClear = onClearAssistant,
         )
 
         Spacer(Modifier.height(spacing.xl))
@@ -437,6 +472,98 @@ private fun ConflictRow(
             PillButton(label = "Keep mine", filled = true, onClick = onKeepLocal)
             PillButton(label = "Keep Google's", filled = false, onClick = onKeepGoogle)
         }
+    }
+}
+
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun AssistantSection(
+    state: AssistantUiState,
+    onBaseUrlChange: (String) -> Unit,
+    onApiKeyChange: (String) -> Unit,
+    onModelChange: (String) -> Unit,
+    onApplyPreset: (LlmPreset) -> Unit,
+    onSave: () -> Unit,
+    onTest: () -> Unit,
+    onClear: () -> Unit,
+) {
+    val colors = DeskHubTheme.colors
+    val typography = DeskHubTheme.typography
+    val spacing = DeskHubTheme.spacing
+
+    Text(
+        text = "Connect your own model to understand free-form speech. Your API key " +
+            "is stored encrypted on this device and only the current command is sent.",
+        style = typography.bodySmall,
+        color = colors.textSecondary,
+    )
+    Spacer(Modifier.height(spacing.sm))
+
+    // Presets so pre-preenchem URL + dica de modelo; a chave e sempre da pessoa.
+    FlowRow(
+        horizontalArrangement = Arrangement.spacedBy(spacing.sm),
+        verticalArrangement = Arrangement.spacedBy(spacing.sm),
+    ) {
+        LlmPreset.values().forEach { preset ->
+            PillButton(label = preset.label, filled = false, onClick = { onApplyPreset(preset) })
+        }
+    }
+    Spacer(Modifier.height(spacing.md))
+
+    val fieldColors = OutlinedTextFieldDefaults.colors(
+        focusedTextColor = colors.textPrimary,
+        unfocusedTextColor = colors.textPrimary,
+        focusedBorderColor = colors.accent,
+        unfocusedBorderColor = colors.divider,
+        cursorColor = colors.accent,
+    )
+
+    OutlinedTextField(
+        value = state.baseUrl,
+        onValueChange = onBaseUrlChange,
+        singleLine = true,
+        label = { Text("Base URL", color = colors.textMuted) },
+        placeholder = { Text("https://.../v1", color = colors.textMuted) },
+        modifier = Modifier.fillMaxWidth(),
+        colors = fieldColors,
+    )
+    Spacer(Modifier.height(spacing.sm))
+    OutlinedTextField(
+        value = state.apiKey,
+        onValueChange = onApiKeyChange,
+        singleLine = true,
+        visualTransformation = PasswordVisualTransformation(),
+        label = { Text("API key", color = colors.textMuted) },
+        modifier = Modifier.fillMaxWidth(),
+        colors = fieldColors,
+    )
+    Spacer(Modifier.height(spacing.sm))
+    OutlinedTextField(
+        value = state.model,
+        onValueChange = onModelChange,
+        singleLine = true,
+        label = { Text("Model", color = colors.textMuted) },
+        modifier = Modifier.fillMaxWidth(),
+        colors = fieldColors,
+    )
+
+    Spacer(Modifier.height(spacing.sm))
+    Row(horizontalArrangement = Arrangement.spacedBy(spacing.sm)) {
+        PillButton(label = "Save", filled = true, onClick = onSave)
+        PillButton(
+            label = if (state.testing) "Testing..." else "Test connection",
+            filled = false,
+            enabled = !state.testing,
+            onClick = onTest,
+        )
+        if (state.saved) {
+            PillButton(label = "Remove", filled = false, onClick = onClear)
+        }
+    }
+
+    state.testResult?.let { message ->
+        Spacer(Modifier.height(spacing.sm))
+        Text(message, style = typography.bodySmall, color = colors.textSecondary)
     }
 }
 
