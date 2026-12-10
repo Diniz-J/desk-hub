@@ -198,10 +198,15 @@ class VoiceAssistantViewModel(
                     recordTurn(transcript, reply)
                     reply
                 } else {
+                    // Fallback "nao entendi": nao entra no historico (nao foi um turno util).
                     executor.execute(intent)
                 }
             } else {
-                executor.execute(intent)
+                // Tier 0 reconheceu: grava tambem, para um follow-up ("e amanha?") depois
+                // de uma resposta por regra encadear com contexto no cerebro.
+                val reply = executor.execute(intent)
+                recordTurn(transcript, reply)
+                reply
             }
             _lastMessage.value = message
             _state.value = VoiceState.SPEAKING
