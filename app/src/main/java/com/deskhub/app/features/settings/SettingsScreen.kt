@@ -70,6 +70,7 @@ fun SettingsScreen(serviceLocator: ServiceLocator, modifier: Modifier = Modifier
             serviceLocator.calendarConflictResolver,
             serviceLocator.calendarRepository,
             serviceLocator.assistantConfigStore,
+            serviceLocator.webSearchConfigStore,
             serviceLocator.llmClient,
         ),
     )
@@ -117,6 +118,9 @@ fun SettingsScreen(serviceLocator: ServiceLocator, modifier: Modifier = Modifier
         onSaveAssistant = vm::saveAssistant,
         onTestAssistant = vm::testAssistant,
         onClearAssistant = vm::clearAssistant,
+        onWebSearchKeyChange = vm::onWebSearchKeyChange,
+        onSaveWebSearch = vm::saveWebSearch,
+        onClearWebSearch = vm::clearWebSearch,
         modifier = modifier,
     )
 }
@@ -147,6 +151,9 @@ fun SettingsContent(
     onSaveAssistant: () -> Unit,
     onTestAssistant: () -> Unit,
     onClearAssistant: () -> Unit,
+    onWebSearchKeyChange: (String) -> Unit,
+    onSaveWebSearch: () -> Unit,
+    onClearWebSearch: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
     val colors = DeskHubTheme.colors
@@ -231,6 +238,9 @@ fun SettingsContent(
             onSave = onSaveAssistant,
             onTest = onTestAssistant,
             onClear = onClearAssistant,
+            onWebSearchKeyChange = onWebSearchKeyChange,
+            onSaveWebSearch = onSaveWebSearch,
+            onClearWebSearch = onClearWebSearch,
         )
 
         Spacer(Modifier.height(spacing.xl))
@@ -486,6 +496,9 @@ private fun AssistantSection(
     onSave: () -> Unit,
     onTest: () -> Unit,
     onClear: () -> Unit,
+    onWebSearchKeyChange: (String) -> Unit,
+    onSaveWebSearch: () -> Unit,
+    onClearWebSearch: () -> Unit,
 ) {
     val colors = DeskHubTheme.colors
     val typography = DeskHubTheme.typography
@@ -564,6 +577,39 @@ private fun AssistantSection(
     state.testResult?.let { message ->
         Spacer(Modifier.height(spacing.sm))
         Text(message, style = typography.bodySmall, color = colors.textSecondary)
+    }
+
+    // Busca na web (Tavily): chave propria, so o termo da busca e enviado.
+    Spacer(Modifier.height(spacing.lg))
+    Text(
+        text = "Web search (Tavily)",
+        style = typography.body,
+        color = colors.textPrimary,
+    )
+    Spacer(Modifier.height(spacing.xs))
+    Text(
+        text = "Let the assistant answer general-knowledge questions. Create a key at " +
+            "tavily.com; it is stored encrypted on this device and only the search term is sent.",
+        style = typography.bodySmall,
+        color = colors.textSecondary,
+    )
+    Spacer(Modifier.height(spacing.sm))
+    OutlinedTextField(
+        value = state.webSearchKey,
+        onValueChange = onWebSearchKeyChange,
+        singleLine = true,
+        visualTransformation = PasswordVisualTransformation(),
+        label = { Text("Tavily API key", color = colors.textMuted) },
+        placeholder = { Text("tvly-...", color = colors.textMuted) },
+        modifier = Modifier.fillMaxWidth(),
+        colors = fieldColors,
+    )
+    Spacer(Modifier.height(spacing.sm))
+    Row(horizontalArrangement = Arrangement.spacedBy(spacing.sm)) {
+        PillButton(label = "Save", filled = true, onClick = onSaveWebSearch)
+        if (state.webSearchSaved) {
+            PillButton(label = "Remove", filled = false, onClick = onClearWebSearch)
+        }
     }
 }
 

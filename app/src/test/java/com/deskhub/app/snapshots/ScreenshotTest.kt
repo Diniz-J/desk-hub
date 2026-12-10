@@ -199,6 +199,9 @@ class ScreenshotTest {
             onSaveAssistant = {},
             onTestAssistant = {},
             onClearAssistant = {},
+            onWebSearchKeyChange = {},
+            onSaveWebSearch = {},
+            onClearWebSearch = {},
             calendars = listOf(
                 Calendar(
                     id = "primary",
@@ -241,6 +244,9 @@ class ScreenshotTest {
             onSaveAssistant = {},
             onTestAssistant = {},
             onClearAssistant = {},
+            onWebSearchKeyChange = {},
+            onSaveWebSearch = {},
+            onClearWebSearch = {},
             calendars = emptyList(),
             onToggleCalendar = { _, _ -> },
         )

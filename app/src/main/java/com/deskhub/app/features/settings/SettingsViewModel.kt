@@ -15,6 +15,7 @@ import com.deskhub.app.data.calendar.auth.AuthorizationStep
 import com.deskhub.app.data.calendar.auth.CalendarAuthClient
 import com.deskhub.app.data.calendar.sync.CalendarConflictResolver
 import com.deskhub.app.data.llm.AssistantConfigStore
+import com.deskhub.app.data.llm.WebSearchConfigStore
 import com.deskhub.app.features.voice.llm.AssistantConfig
 import com.deskhub.app.features.voice.llm.LlmClient
 import com.deskhub.app.features.voice.llm.LlmMessage
@@ -84,6 +85,10 @@ data class AssistantUiState(
     val saved: Boolean = false,
     val testing: Boolean = false,
     val testResult: String? = null,
+    // Chave BYOK da busca na web (Tavily), store proprio. [webSearchSaved] indica
+    // que ha chave gravada. A chave fica so em memoria da tela; a persistencia e cifrada.
+    val webSearchKey: String = "",
+    val webSearchSaved: Boolean = false,
 )
 
 class SettingsViewModel(
@@ -95,6 +100,7 @@ class SettingsViewModel(
     private val conflictResolver: CalendarConflictResolver,
     private val calendarRepository: CalendarRepository,
     private val assistantConfigStore: AssistantConfigStore,
+    private val webSearchConfigStore: WebSearchConfigStore,
     private val llmClient: LlmClient,
 ) : ViewModel() {
     /** Calendarios da conta e quais estao selecionados para sincronizar. */
@@ -129,6 +135,9 @@ class SettingsViewModel(
                     saved = true,
                 )
             }
+        }
+        webSearchConfigStore.load()?.let { key ->
+            _assistant.update { it.copy(webSearchKey = key, webSearchSaved = true) }
         }
     }
 
@@ -335,6 +344,26 @@ class SettingsViewModel(
         return AssistantConfig(s.baseUrl.trim(), s.apiKey.trim(), s.model.trim())
     }
 
+    // --- Busca na web (BYOK, store proprio) ---
+
+    fun onWebSearchKeyChange(value: String) =
+        _assistant.update { it.copy(webSearchKey = value) }
+
+    fun saveWebSearch() {
+        val key = _assistant.value.webSearchKey.trim()
+        if (key.isEmpty()) {
+            _assistant.update { it.copy(testResult = "Fill in the web search key.") }
+            return
+        }
+        webSearchConfigStore.save(key)
+        _assistant.update { it.copy(webSearchSaved = true, testResult = "Web search key saved.") }
+    }
+
+    fun clearWebSearch() {
+        webSearchConfigStore.clear()
+        _assistant.update { it.copy(webSearchKey = "", webSearchSaved = false) }
+    }
+
     class Factory(
         private val repository: PreferencesRepository,
         private val weatherRepository: WeatherRepository,
@@ -344,6 +373,7 @@ class SettingsViewModel(
         private val conflictResolver: CalendarConflictResolver,
         private val calendarRepository: CalendarRepository,
         private val assistantConfigStore: AssistantConfigStore,
+        private val webSearchConfigStore: WebSearchConfigStore,
         private val llmClient: LlmClient,
     ) : ViewModelProvider.Factory {
         @Suppress("UNCHECKED_CAST")
@@ -357,6 +387,7 @@ class SettingsViewModel(
                 conflictResolver,
                 calendarRepository,
                 assistantConfigStore,
+                webSearchConfigStore,
                 llmClient,
             ) as T
     }
