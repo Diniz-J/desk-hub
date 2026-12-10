@@ -32,6 +32,7 @@ import com.deskhub.app.data.spotify.SpotifyRepositoryImpl
 import com.deskhub.app.data.spotify.SpotifyTokenAuthenticator
 import com.deskhub.app.data.spotify.SpotifyTokenManager
 import com.deskhub.app.data.spotify.SpotifyTokenStore
+import com.deskhub.app.data.voice.AndroidEarcon
 import com.deskhub.app.data.voice.AndroidSpeechInput
 import com.deskhub.app.data.voice.AndroidSpeechOutput
 import com.deskhub.app.data.voice.RemoteSpeechOutput
@@ -198,6 +199,8 @@ class ServiceLocator(context: Context) {
                 okHttp = llmOkHttp,
                 phrase = { runBlocking { preferencesRepository.assistantPreferences.first().wakeWord } },
             ),
+            // Blip de confirmacao ao reconhecer a frase-gatilho.
+            earcon = AndroidEarcon(),
             // Lembrete falado: observa os eventos futuros e o toggle do board.
             upcomingEvents = eventRepository.observeUpcoming(Instant.now()),
             remindersEnabled = preferencesRepository.assistantPreferences.map { it.spokenRemindersEnabled },
