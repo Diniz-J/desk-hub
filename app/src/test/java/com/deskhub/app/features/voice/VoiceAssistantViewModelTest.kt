@@ -39,6 +39,7 @@ class VoiceAssistantViewModelTest {
         speechInput: SpeechInput,
         speechOutput: SpeechOutput,
         wakeDetector: WakeWordDetector = com.deskhub.app.features.voice.wakeword.NoopWakeWordDetector,
+        earcon: Earcon = Earcon {},
     ): VoiceAssistantViewModel {
         val executor = IntentExecutor(events, tasks, notes, weather, zone) { now.atZone(zone).toInstant() }
         return VoiceAssistantViewModel(
@@ -47,6 +48,7 @@ class VoiceAssistantViewModelTest {
             RuleIntentParser(),
             executor,
             wakeDetector = wakeDetector,
+            earcon = earcon,
             now = { now },
         )
     }
@@ -95,6 +97,19 @@ class VoiceAssistantViewModelTest {
     }
 
     @Test
+    fun `a wake word toca o blip de confirmacao`() = runTest(dispatcher) {
+        val detector = FakeWakeWordDetector()
+        val earcon = FakeEarcon()
+        val model = vm(FakeSpeechInput("criar evento amanhã às 15h reunião"), FakeSpeechOutput(), detector, earcon)
+
+        model.startWakeWord()
+        detector.fire()
+        runCurrent()
+
+        assertEquals(1, earcon.plays)
+    }
+
+    @Test
     fun `o status da wake word reflete o detector`() = runTest(dispatcher) {
         val detector = FakeWakeWordDetector()
         val model = vm(FakeSpeechInput(null), FakeSpeechOutput(), detector)
@@ -122,6 +137,12 @@ class VoiceAssistantViewModelTest {
 
 private class FakeSpeechInput(private val transcript: String?) : SpeechInput {
     override suspend fun listen(): String? = transcript
+}
+
+private class FakeEarcon : Earcon {
+    var plays = 0
+        private set
+    override fun play() { plays++ }
 }
 
 private class FakeSpeechOutput : SpeechOutput {

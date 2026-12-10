@@ -42,6 +42,8 @@ class VoiceAssistantViewModel(
     // Detector de palavra-gatilho. Default no-op: sem engine real (ou em testes) a
     // escuta por wake word simplesmente nao dispara nada.
     private val wakeDetector: WakeWordDetector = NoopWakeWordDetector,
+    // Blip de confirmacao ao reconhecer a frase-gatilho. Default no-op (testes/sem audio).
+    private val earcon: Earcon = Earcon {},
     private val now: () -> LocalDateTime = { LocalDateTime.now() },
     // Eventos futuros observados pelo lembrete falado; vazio desliga na pratica.
     private val upcomingEvents: Flow<List<CalendarEvent>> = emptyFlow(),
@@ -156,6 +158,7 @@ class VoiceAssistantViewModel(
     // a escuta ao fim. Ignora se ja ha um ciclo em curso.
     private fun onWakeWord() {
         if (_state.value != VoiceState.IDLE) return
+        earcon.play() // blip: confirma que ouviu a Sofia, antes de comecar a escutar
         _state.value = VoiceState.LISTENING
         viewModelScope.launch {
             wakeDetector.stop()
@@ -250,6 +253,7 @@ class VoiceAssistantViewModel(
         private val executor: IntentExecutor,
         private val brain: VoiceBrain,
         private val wakeDetector: WakeWordDetector = NoopWakeWordDetector,
+        private val earcon: Earcon = Earcon {},
         private val upcomingEvents: Flow<List<CalendarEvent>> = emptyFlow(),
         private val remindersEnabled: Flow<Boolean> = flowOf(false),
     ) : ViewModelProvider.Factory {
@@ -262,6 +266,7 @@ class VoiceAssistantViewModel(
                 executor,
                 brain,
                 wakeDetector,
+                earcon = earcon,
                 upcomingEvents = upcomingEvents,
                 remindersEnabled = remindersEnabled,
             ) as T
