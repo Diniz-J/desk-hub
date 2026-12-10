@@ -10,6 +10,8 @@ import okhttp3.MediaType.Companion.toMediaType
 import okhttp3.OkHttpClient
 import okhttp3.Request
 import okhttp3.RequestBody.Companion.toRequestBody
+import java.nio.ByteBuffer
+import java.nio.ByteOrder
 import java.util.Base64
 
 /**
@@ -25,12 +27,18 @@ import java.util.Base64
  * pelo audio gerado — como o TTS roda a cada resposta, isso domina o custo. A voz
  * (nome estilo OpenAI) e mapeada para a voz Gemini equivalente. Trocaveis pelo
  * construtor se o onboarding definir outro.
+ *
+ * Os modelos Gemini TTS ignoram o `format` pedido e sempre devolvem PCM L16 cru
+ * (16-bit little-endian, mono, 24 kHz). Como o MediaPlayer nao toca PCM sem
+ * container, embrulhamos a saida L16 num cabecalho WAV. [pcmSampleRate] e a taxa
+ * dessa saida crua.
  */
 class OpenAiCompatSpeechSynthesizer(
     private val httpClient: OkHttpClient,
     private val json: Json,
     private val model: String = "gemini-2.5-flash-preview-tts",
     private val voice: String = "nova",
+    private val pcmSampleRate: Int = 24_000,
 ) : SpeechSynthesizer {
 
     override suspend fun synthesize(config: AssistantConfig, text: String): Result<ByteArray> =
@@ -61,21 +69,60 @@ class OpenAiCompatSpeechSynthesizer(
                         error("HTTP ${response.code}: ${raw.take(300)}")
                     }
                     val parsed = json.decodeFromString(AudioResponseDto.serializer(), raw)
-                    val base64 = parsed.choices.firstOrNull()?.message?.audio?.data
+                    val audio = parsed.choices.firstOrNull()?.message?.audio
                         ?: error("Resposta sem audio")
-                    Base64.getDecoder().decode(base64)
+                    val bytes = Base64.getDecoder().decode(audio.data ?: error("Resposta sem audio"))
+                    // Gemini TTS devolve PCM L16 cru; embrulha em WAV pro MediaPlayer
+                    // tocar. mp3/wav reais (modelos OpenAI) ja vem tocaveis e passam direto.
+                    if (audio.format.equals("L16", ignoreCase = true)) {
+                        wrapPcmAsWav(bytes, pcmSampleRate)
+                    } else {
+                        bytes
+                    }
                 }
             }
         }
 
+    // Monta um WAV PCM minimo (cabecalho de 44 bytes, little-endian) ao redor das
+    // amostras L16, para o MediaPlayer reconhecer o container.
+    private fun wrapPcmAsWav(
+        pcm: ByteArray,
+        sampleRate: Int,
+        channels: Int = 1,
+        bitsPerSample: Int = 16,
+    ): ByteArray {
+        val byteRate = sampleRate * channels * bitsPerSample / 8
+        val blockAlign = channels * bitsPerSample / 8
+        val header = ByteBuffer.allocate(44).order(ByteOrder.LITTLE_ENDIAN)
+        header.put("RIFF".toByteArray(Charsets.US_ASCII))
+        header.putInt(36 + pcm.size)
+        header.put("WAVE".toByteArray(Charsets.US_ASCII))
+        header.put("fmt ".toByteArray(Charsets.US_ASCII))
+        header.putInt(16) // tamanho do subchunk fmt (PCM)
+        header.putShort(1.toShort()) // formato de audio = PCM
+        header.putShort(channels.toShort())
+        header.putInt(sampleRate)
+        header.putInt(byteRate)
+        header.putShort(blockAlign.toShort())
+        header.putShort(bitsPerSample.toShort())
+        header.put("data".toByteArray(Charsets.US_ASCII))
+        header.putInt(pcm.size)
+        return header.array() + pcm
+    }
+
     private companion object {
         val JSON_MEDIA = "application/json".toMediaType()
 
-        // Garante leitura verbatim: modelos de audio tendem a "responder" o texto
-        // em vez de so le-lo. Mantem a fala exatamente igual, em PT-BR.
+        // Pede entonacao natural (senao o Gemini TTS le monotono, "robotico") e, ao
+        // mesmo tempo, garante leitura verbatim: modelos de audio tendem a "responder"
+        // o texto em vez de so le-lo. Mantem a fala exatamente igual, em PT-BR.
         const val SYSTEM_PROMPT =
-            "Voce e um motor de texto-para-voz. Fale a mensagem do usuario exatamente " +
-                "como esta, em portugues do Brasil, sem adicionar nem remover nada."
+            "Você é a voz de um assistente pessoal. Leia a mensagem em português do " +
+                "Brasil com entonação natural, calorosa e conversacional, como uma pessoa " +
+                "falando, nunca monótono. Pronuncie nomes próprios de pessoas com " +
+                "naturalidade e a pronúncia correta do português do Brasil, sem soletrar " +
+                "nem mudar a entonação. Leia exatamente as palavras, sem adicionar nem " +
+                "remover nada."
     }
 }
 
