@@ -6,6 +6,7 @@ import com.deskhub.app.domain.model.Task
 import com.deskhub.app.domain.repository.EventRepository
 import com.deskhub.app.domain.repository.NoteRepository
 import com.deskhub.app.domain.repository.TaskRepository
+import com.deskhub.app.domain.weather.DailyForecast
 import com.deskhub.app.domain.weather.WeatherCondition
 import com.deskhub.app.domain.weather.WeatherRepository
 import kotlinx.coroutines.flow.first
@@ -349,7 +350,10 @@ private class QueryWeatherTool(
         parametersSchema = objectSchema(
             required = emptyList(),
             properties = mapOf(
-                "scope" to enumProp("Recorte: 'now' (agora) ou 'today' (hoje).", listOf("now", "today")),
+                "scope" to enumProp(
+                    "Recorte: 'now' (agora), 'today' (hoje) ou 'tomorrow' (amanha).",
+                    listOf("now", "today", "tomorrow"),
+                ),
             ),
         ),
     )
@@ -359,15 +363,19 @@ private class QueryWeatherTool(
         val location = weather.getSelectedLocation() ?: return "Nenhuma cidade configurada para o clima."
         val data = weather.getWeather(location).getOrNull() ?: return "Nao consegui consultar o clima agora."
         val cidade = location.name
-        return if (scope == "today") {
-            data.daily.firstOrNull()?.let {
-                "Hoje em $cidade: maxima ${it.temperatureMax.roundToInt()} graus, " +
-                    "minima ${it.temperatureMin.roundToInt()}, ${conditionLabel(it.condition)}."
-            } ?: currentWeather(cidade, data.current.temperature, data.current.apparentTemperature, data.current.condition)
-        } else {
-            currentWeather(cidade, data.current.temperature, data.current.apparentTemperature, data.current.condition)
+        // daily[0] e hoje, daily[1] amanha (Open-Meteo devolve a lista a partir de hoje).
+        return when (scope) {
+            "today" -> data.daily.getOrNull(0)?.let { dailyWeather(cidade, "Hoje", it) }
+                ?: currentWeather(cidade, data.current.temperature, data.current.apparentTemperature, data.current.condition)
+            "tomorrow" -> data.daily.getOrNull(1)?.let { dailyWeather(cidade, "Amanha", it) }
+                ?: "Nao tenho a previsao de amanha para $cidade agora."
+            else -> currentWeather(cidade, data.current.temperature, data.current.apparentTemperature, data.current.condition)
         }
     }
+
+    private fun dailyWeather(cidade: String, quando: String, forecast: DailyForecast): String =
+        "$quando em $cidade: maxima ${forecast.temperatureMax.roundToInt()} graus, " +
+            "minima ${forecast.temperatureMin.roundToInt()}, ${conditionLabel(forecast.condition)}."
 
     private fun currentWeather(cidade: String, temp: Double, apparent: Double, condition: WeatherCondition): String =
         "Agora em $cidade: ${temp.roundToInt()} graus, ${conditionLabel(condition)}, sensacao ${apparent.roundToInt()}."

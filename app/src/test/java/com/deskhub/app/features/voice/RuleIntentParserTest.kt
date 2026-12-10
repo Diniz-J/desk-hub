@@ -29,6 +29,12 @@ class RuleIntentParserTest {
     }
 
     @Test
+    fun `consulta de clima amanha`() {
+        assertEquals(VoiceIntent.QueryWeather(TimeScope.TOMORROW), parse("vai chover amanhã"))
+        assertEquals(VoiceIntent.QueryWeather(TimeScope.TOMORROW), parse("como vai estar o tempo amanhã"))
+    }
+
+    @Test
     fun `consulta de agenda por recorte`() {
         assertEquals(VoiceIntent.QueryAgenda(TimeScope.NEXT), parse("qual meu próximo evento"))
         assertEquals(VoiceIntent.QueryAgenda(TimeScope.TODAY), parse("o que tenho hoje"))
