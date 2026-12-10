@@ -96,3 +96,25 @@ val MIGRATION_4_5 = object : Migration(4, 5) {
         )
     }
 }
+
+/**
+ * v5 -> v6: cache de aprendizado persistente do assistente. Cria a tabela
+ * "intent_cache", que guarda o plano de consultas cacheaveis ja resolvidas pelo
+ * LLM para reusa-las local apos reiniciar. Migracao nao destrutiva: so cria a
+ * tabela, nenhuma linha existente muda.
+ */
+val MIGRATION_5_6 = object : Migration(5, 6) {
+    override fun migrate(db: SupportSQLiteDatabase) {
+        db.execSQL(
+            """
+            CREATE TABLE IF NOT EXISTS intent_cache (
+                transcript TEXT NOT NULL,
+                toolName TEXT NOT NULL,
+                argumentsJson TEXT NOT NULL,
+                updatedAt INTEGER NOT NULL,
+                PRIMARY KEY(transcript)
+            )
+            """.trimIndent(),
+        )
+    }
+}
