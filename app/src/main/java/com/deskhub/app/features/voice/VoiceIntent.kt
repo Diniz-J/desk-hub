@@ -47,4 +47,4 @@ sealed interface VoiceIntent {
 }
 
 /** Recorte de tempo para consultas. */
-enum class TimeScope { NOW, TODAY, NEXT, WEEK }
+enum class TimeScope { NOW, TODAY, TOMORROW, NEXT, WEEK }

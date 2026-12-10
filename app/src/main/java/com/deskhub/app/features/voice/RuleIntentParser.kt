@@ -29,7 +29,11 @@ class RuleIntentParser : IntentParser {
         if (HELP.any { norm.contains(it) }) return VoiceIntent.Help
 
         if (WEATHER.any { norm.contains(it) }) {
-            val scope = if (norm.contains("hoje")) TimeScope.TODAY else TimeScope.NOW
+            val scope = when {
+                norm.contains("amanha") -> TimeScope.TOMORROW
+                norm.contains("hoje") -> TimeScope.TODAY
+                else -> TimeScope.NOW
+            }
             return VoiceIntent.QueryWeather(scope)
         }
 

@@ -92,6 +92,13 @@ class IntentExecutor(
                     .first()
                 summarize(events.map { it.title }, "evento", "hoje")
             }
+            TimeScope.TOMORROW -> {
+                val tomorrow = today().plusDays(1)
+                val events = eventRepository
+                    .observeInRange(tomorrow.atStartOfDay(zone).toInstant(), tomorrow.plusDays(1).atStartOfDay(zone).toInstant())
+                    .first()
+                summarize(events.map { it.title }, "evento", "amanhã")
+            }
             TimeScope.WEEK -> {
                 val to = today().plusDays(7).atStartOfDay(zone).toInstant()
                 val events = eventRepository.observeInRange(from, to).first()
@@ -116,6 +123,11 @@ class IntentExecutor(
                 "Hoje em $cidade: máxima de ${it.temperatureMax.roundToInt()} graus, " +
                     "mínima de ${it.temperatureMin.roundToInt()}, ${label(it.condition)}."
             } ?: currentSpeech(cidade, weather.current)
+            // daily[1] é amanhã (a lista começa hoje).
+            TimeScope.TOMORROW -> weather.daily.getOrNull(1)?.let {
+                "Amanhã em $cidade: máxima de ${it.temperatureMax.roundToInt()} graus, " +
+                    "mínima de ${it.temperatureMin.roundToInt()}, ${label(it.condition)}."
+            } ?: "Não tenho a previsão de amanhã para $cidade agora."
             else -> currentSpeech(cidade, weather.current)
         }
     }
