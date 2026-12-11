@@ -77,9 +77,10 @@ data class LlmResponse(
  * chave e sempre da pessoa. Editaveis depois de aplicados.
  */
 enum class LlmPreset(val label: String, val baseUrl: String, val modelHint: String) {
-    // Abacus RouteLLM: base URL e nome do modelo a CONFIRMAR no onboarding quando
-    // o Diniz assinar (ainda nao comprado). Servem so como ponto de partida.
-    ABACUS("Abacus RouteLLM", "https://routellm.abacus.ai/v1", "route-llm"),
+    // Abacus RouteLLM (assinado): modelo ancorado direto no gemini-3.5-flash em vez
+    // do roteador "route-llm" — e ~2x mais rapido e o menor flash com bom tool-calling.
+    // Editavel depois de aplicado. Serve so como ponto de partida.
+    ABACUS("Abacus RouteLLM", "https://routellm.abacus.ai/v1", "gemini-3.5-flash"),
     OPENAI("OpenAI", "https://api.openai.com/v1", "gpt-4o-mini"),
     OPENROUTER("OpenRouter", "https://openrouter.ai/api/v1", "openai/gpt-4o-mini"),
     CUSTOM("Custom", "", ""),
