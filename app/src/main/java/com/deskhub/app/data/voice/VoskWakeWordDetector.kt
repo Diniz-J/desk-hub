@@ -29,6 +29,13 @@ import java.util.zip.ZipInputStream
  * disparar so no gatilho. O modelo PT (~40 MB) NAO vem no app: e baixado uma vez no
  * primeiro start e descompactado no armazenamento interno, depois reusado.
  *
+ * O [Model] carregado fica em cache pela vida do detector (singleton de processo): cada
+ * ciclo de voz solta e retoma o microfone, e recarregar o modelo do disco a cada rearme
+ * custava ~1,9s mortos entre falas. Por isso [stop] solta so o microfone ([SpeechService])
+ * e mantem o modelo quente; o [Recognizer] (barato) e recriado a cada [start]. O modelo
+ * fica residente de proposito num device dedicado — e o reload repetido, nao a RAM ociosa,
+ * o custo que doi aqui.
+ *
  * Tudo que falhar (download, modelo, microfone) e silencioso: a escuta simplesmente nao
  * liga, sem derrubar o app. Como o engine e nativo e precisa de mic + modelo, isto so se
  * valida no device, nao em teste de JVM.
@@ -54,18 +61,21 @@ class VoskWakeWordDetector(
         Log.i(TAG, "start: preparando (frase='${phrase()}')")
         scope.launch {
             try {
-                val dir = ensureModel() // baixa+descompacta se ainda nao existe
-                Log.i(TAG, "modelo pronto em $dir; carregando engine")
-                val loaded = Model(dir.absolutePath)
+                // Reusa o modelo ja carregado; so no 1o start (ou apos release) baixa+carrega.
+                val loaded = model ?: run {
+                    val dir = ensureModel() // baixa+descompacta se ainda nao existe
+                    Log.i(TAG, "modelo pronto em $dir; carregando engine")
+                    Model(dir.absolutePath).also { model = it }
+                }
                 val recognizer = Recognizer(loaded, SAMPLE_RATE, grammar())
                 val service = SpeechService(recognizer, SAMPLE_RATE)
                 withContext(Dispatchers.Main) {
-                    // Pode ter sido cancelado (stop) durante o download/carga.
+                    // Pode ter sido cancelado (stop) durante o download/carga. O modelo
+                    // carregado fica em cache para o proximo start — so o servico cai.
                     if (!starting) {
-                        service.shutdown(); loaded.close()
+                        service.shutdown()
                         return@withContext
                     }
-                    model = loaded
                     speechService = service
                     service.startListening(listener(onWake))
                     _status.value = WakeWordStatus.LISTENING
@@ -86,8 +96,7 @@ class VoskWakeWordDetector(
         speechService?.stop()
         speechService?.shutdown()
         speechService = null
-        model?.close()
-        model = null
+        // Mantem o [model] quente para o proximo start rearmar sem reload de disco.
         _status.value = WakeWordStatus.OFF
     }
 
