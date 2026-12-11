@@ -40,6 +40,7 @@ class OpenAiCompatLlmClient(
                     model = request.config.model,
                     messages = request.messages.map { it.toDto() },
                     tools = request.tools.takeIf { it.isNotEmpty() }?.map { it.toDto() },
+                    maxTokens = MAX_TOKENS,
                 )
                 val body = json.encodeToString(ChatRequestDto.serializer(), payload)
                     .toRequestBody(JSON_MEDIA)
@@ -86,6 +87,11 @@ class OpenAiCompatLlmClient(
 
     private companion object {
         val JSON_MEDIA = "application/json".toMediaType()
+
+        // Teto de seguranca por chamada (custo/latencia): segura uma resposta que
+        // dispare. Alto o bastante para nunca cortar os argumentos de uma tool-call
+        // nem uma resposta falada de 1-2 frases — a brevidade de fato vem do prompt.
+        const val MAX_TOKENS = 300
     }
 }
 
@@ -97,6 +103,7 @@ private data class ChatRequestDto(
     val model: String,
     val messages: List<MessageDto>,
     val tools: List<ToolDto>? = null,
+    @SerialName("max_tokens") val maxTokens: Int? = null,
 )
 
 @Serializable
