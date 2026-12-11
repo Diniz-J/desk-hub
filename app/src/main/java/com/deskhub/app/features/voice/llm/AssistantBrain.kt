@@ -169,7 +169,11 @@ class AssistantBrain(
         } else {
             "Voce e o assistente de voz do DeskHub, um painel de mesa pessoal."
         }
-        val tratamento = if (persona.userName.isNotBlank()) " Trate o usuario por ${persona.userName}." else ""
+        val tratamento = if (persona.userName.isNotBlank()) {
+            " Trate o usuario por ${persona.userName}, sem \"senhor\" nem outros pronomes de tratamento."
+        } else {
+            ""
+        }
         return """
             $identidade Sua personalidade e a de um mordomo digital inspirado no Jarvis:
             educado, elegante, perspicaz e prestativo por natureza. Mostre iniciativa e

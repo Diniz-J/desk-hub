@@ -1,5 +1,9 @@
 package com.deskhub.app.features.voice
 
+import com.deskhub.app.features.voice.llm.ConfirmationGate
+import com.deskhub.app.features.voice.llm.ConversationTurn
+import com.deskhub.app.features.voice.llm.LlmRole
+import com.deskhub.app.features.voice.llm.VoiceBrain
 import com.deskhub.app.features.voice.wakeword.WakeWordDetector
 import com.deskhub.app.features.voice.wakeword.WakeWordStatus
 import kotlinx.coroutines.Dispatchers
@@ -40,6 +44,7 @@ class VoiceAssistantViewModelTest {
         speechOutput: SpeechOutput,
         wakeDetector: WakeWordDetector = com.deskhub.app.features.voice.wakeword.NoopWakeWordDetector,
         earcon: Earcon = Earcon {},
+        brain: VoiceBrain = VoiceBrain { _, _, _ -> null },
     ): VoiceAssistantViewModel {
         val executor = IntentExecutor(events, tasks, notes, weather, zone) { now.atZone(zone).toInstant() }
         return VoiceAssistantViewModel(
@@ -47,6 +52,7 @@ class VoiceAssistantViewModelTest {
             speechOutput,
             RuleIntentParser(),
             executor,
+            brain = brain,
             wakeDetector = wakeDetector,
             earcon = earcon,
             now = { now },
@@ -122,6 +128,25 @@ class VoiceAssistantViewModelTest {
     }
 
     @Test
+    fun `turno do tier 0 entra no historico e alimenta o cerebro no follow-up`() = runTest(dispatcher) {
+        // Turno 1 ("anota...") resolve no Tier 0; turno 2 ("e amanha?") cai no cerebro.
+        val brain = RecordingBrain("Amanha esta limpo.")
+        val model = vm(QueueSpeechInput("anota comprar café", "e amanhã?"), FakeSpeechOutput(), brain = brain)
+
+        model.onMicTap()
+        runCurrent()
+        model.onMicTap()
+        runCurrent()
+
+        // O cerebro recebeu o turno do Tier 0 (usuario + assistente) antes do pedido atual.
+        val history = brain.lastHistory.orEmpty()
+        assertEquals(2, history.size)
+        assertEquals(LlmRole.USER, history[0].role)
+        assertEquals("anota comprar café", history[0].text)
+        assertEquals(LlmRole.ASSISTANT, history[1].role)
+    }
+
+    @Test
     fun `toque e ignorado enquanto um ciclo esta em curso`() = runTest(dispatcher) {
         val out = FakeSpeechOutput()
         val model = vm(FakeSpeechInput("anota comprar café"), out)
@@ -137,6 +162,26 @@ class VoiceAssistantViewModelTest {
 
 private class FakeSpeechInput(private val transcript: String?) : SpeechInput {
     override suspend fun listen(): String? = transcript
+}
+
+// Fila de transcricoes: um [listen] por ciclo, para simular turnos encadeados.
+private class QueueSpeechInput(vararg transcripts: String?) : SpeechInput {
+    private val queue = ArrayDeque(transcripts.toList())
+    override suspend fun listen(): String? = if (queue.isEmpty()) null else queue.removeFirst()
+}
+
+// Cerebro de teste: guarda o historico recebido e devolve uma resposta fixa.
+private class RecordingBrain(private val reply: String?) : VoiceBrain {
+    var lastHistory: List<ConversationTurn>? = null
+        private set
+    override suspend fun handle(
+        transcript: String,
+        history: List<ConversationTurn>,
+        gate: ConfirmationGate,
+    ): String? {
+        lastHistory = history
+        return reply
+    }
 }
 
 private class FakeEarcon : Earcon {
