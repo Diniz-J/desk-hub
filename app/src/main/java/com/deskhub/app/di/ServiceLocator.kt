@@ -45,7 +45,7 @@ import com.deskhub.app.features.voice.RuleIntentParser
 import com.deskhub.app.features.voice.VoiceAssistantViewModel
 import com.deskhub.app.features.voice.llm.AssistantBrain
 import com.deskhub.app.features.voice.llm.AssistantPersona
-import com.deskhub.app.features.voice.llm.InMemoryIntentCache
+import com.deskhub.app.features.voice.llm.PersistentIntentCache
 import com.deskhub.app.features.voice.llm.defaultVoiceTools
 import com.deskhub.app.features.voice.llm.WebSearchClient
 import com.deskhub.app.features.voice.llm.spotifyVoiceTools
@@ -59,6 +59,9 @@ import com.deskhub.app.domain.repository.TaskRepository
 import com.deskhub.app.domain.spotify.SpotifyRepository
 import com.deskhub.app.domain.weather.WeatherRepository
 import com.deskhub.app.features.voice.llm.LlmClient
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.runBlocking
@@ -81,6 +84,11 @@ class ServiceLocator(context: Context) {
     private val appContext: Context = context.applicationContext
 
     val database: DeskHubDatabase = DeskHubDatabase.build(context)
+
+    // Escopo de background para trabalho que sobrevive a uma tela especifica (ex.
+    // o write-through do cache de intents). SupervisorJob: a falha de um job nao
+    // derruba os outros.
+    private val backgroundScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
 
     val preferencesRepository: PreferencesRepository = PreferencesRepository(context)
 
@@ -195,7 +203,7 @@ class ServiceLocator(context: Context) {
                     val prefs = preferencesRepository.assistantPreferences.first()
                     AssistantPersona(userName = prefs.userName, assistantName = prefs.assistantName)
                 },
-                cache = InMemoryIntentCache(),
+                cache = PersistentIntentCache(database.intentCacheDao(), backgroundScope),
             ),
             // Wake word real: Vosk offline, modelo PT baixado no 1o uso. A frase vem das
             // preferencias do board (vazia cai no padrao do detector).
