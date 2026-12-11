@@ -21,6 +21,8 @@ import com.deskhub.app.data.calendar.auth.GoogleCalendarAuthClient
 import com.deskhub.app.data.llm.AssistantConfigStore
 import com.deskhub.app.data.llm.OpenAiCompatLlmClient
 import com.deskhub.app.data.llm.OpenAiCompatSpeechSynthesizer
+import com.deskhub.app.data.llm.TavilyWebSearchClient
+import com.deskhub.app.data.llm.WebSearchConfigStore
 import com.deskhub.app.data.repository.EventRepositoryImpl
 import com.deskhub.app.data.repository.NoteRepositoryImpl
 import com.deskhub.app.data.repository.TaskRepositoryImpl
@@ -45,7 +47,9 @@ import com.deskhub.app.features.voice.llm.AssistantBrain
 import com.deskhub.app.features.voice.llm.AssistantPersona
 import com.deskhub.app.features.voice.llm.InMemoryIntentCache
 import com.deskhub.app.features.voice.llm.defaultVoiceTools
+import com.deskhub.app.features.voice.llm.WebSearchClient
 import com.deskhub.app.features.voice.llm.spotifyVoiceTools
+import com.deskhub.app.features.voice.llm.webSearchVoiceTools
 import com.deskhub.app.data.weather.WeatherApi
 import com.deskhub.app.data.weather.WeatherRepositoryImpl
 import com.deskhub.app.domain.repository.CalendarRepository
@@ -185,7 +189,8 @@ class ServiceLocator(context: Context) {
                     taskRepository,
                     noteRepository,
                     weatherRepository,
-                ) + spotifyVoiceTools(spotifyRepository),
+                ) + spotifyVoiceTools(spotifyRepository) +
+                    webSearchVoiceTools(webSearchClient, webSearchConfigStore::load),
                 loadPersona = {
                     val prefs = preferencesRepository.assistantPreferences.first()
                     AssistantPersona(userName = prefs.userName, assistantName = prefs.assistantName)
@@ -278,6 +283,12 @@ class ServiceLocator(context: Context) {
     }
 
     val llmClient: LlmClient by lazy { OpenAiCompatLlmClient(llmOkHttp, llmJson) }
+
+    // Busca na web (ferramenta nossa). Chave BYOK cifrada (Tavily; a URL e fixa) e
+    // cliente OkHttp reusando o mesmo pool/timeouts do LLM. Preguicoso: so monta
+    // quando a tela de Settings ou o cerebro de voz pede.
+    val webSearchConfigStore: WebSearchConfigStore by lazy { WebSearchConfigStore(appContext) }
+    val webSearchClient: WebSearchClient by lazy { TavilyWebSearchClient(llmOkHttp, llmJson) }
 
     private companion object {
         const val GOOGLE_CALENDAR_BASE_URL = "https://www.googleapis.com/calendar/v3/"
