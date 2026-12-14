@@ -1,5 +1,9 @@
 package com.deskhub.app.features.voice.llm
 
+import com.deskhub.app.data.local.dao.SemanticIntentCacheDao
+import com.deskhub.app.data.local.entity.SemanticIntentCacheEntity
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.runBlocking
 import kotlinx.serialization.json.JsonObject
 import org.junit.Assert.assertEquals
@@ -127,5 +131,54 @@ class AssistantBrainTest {
         val systemPrompt = llm.lastRequest!!.messages.first { it.role == LlmRole.SYSTEM }.content.orEmpty()
         assertTrue(systemPrompt.contains("Jarvis"))
         assertTrue(systemPrompt.contains("Diniz"))
+    }
+
+    // Embedder fake: frase -> vetor; frase desconhecida devolve null (modelo nao pronto).
+    private class FakeEmbedder(private val vectors: Map<String, FloatArray>) : Embedder {
+        override suspend fun embed(text: String): FloatArray? = vectors[text]
+    }
+
+    private class FakeSemanticDao : SemanticIntentCacheDao {
+        val rows = linkedMapOf<String, SemanticIntentCacheEntity>()
+        override suspend fun loadAll() = rows.values.toList()
+        override suspend fun upsert(entity: SemanticIntentCacheEntity) { rows[entity.transcript] = entity }
+        override suspend fun trim(maxEntries: Int) {}
+    }
+
+    @Test fun semanticCacheServesParaphraseOnExactMiss() = runBlocking {
+        val tool = FakeTool(spec("query_weather"), cacheable = true, observation = "Hoje: sol.")
+        val llm = FakeLlmClient(
+            mutableListOf(
+                LlmResponse(content = null, toolCalls = listOf(LlmToolCall("1", "query_weather", "{}"))),
+                LlmResponse(content = "esta ensolarado", toolCalls = emptyList()),
+            ),
+        )
+        // "o tempo hoje" e a parafrase "como esta o clima agora" apontam para vetores
+        // proximos (cosseno > 0.85); um pedido distante nao entraria aqui.
+        val semantic = SemanticIntentCache(
+            FakeEmbedder(
+                mapOf(
+                    "o tempo hoje" to floatArrayOf(1f, 0f),
+                    "como esta o clima agora" to floatArrayOf(0.98f, 0.2f),
+                ),
+            ),
+            FakeSemanticDao(),
+            // Unconfined: o remember (fire-and-forget) roda inline, deixando o teste
+            // deterministico sem precisar de TestScheduler.
+            CoroutineScope(Dispatchers.Unconfined),
+        )
+        val brain = AssistantBrain(llm, { config }, listOf(tool), semanticCache = semantic)
+
+        val first = brain.handle("o tempo hoje", emptyList(), gate)
+        assertEquals("esta ensolarado", first)
+        assertEquals(2, llm.callCount)
+        assertEquals(1, tool.executeCount)
+
+        // Pedido diferente no texto (miss do cache exato) mas de mesmo sentido:
+        // resolve pelo cache semantico, sem LLM, re-executando a tool.
+        val second = brain.handle("como esta o clima agora", emptyList(), gate)
+        assertEquals("Hoje: sol.", second)
+        assertEquals(2, llm.callCount) // modelo nao foi chamado de novo
+        assertEquals(2, tool.executeCount) // consulta re-executada (dado fresco)
     }
 }

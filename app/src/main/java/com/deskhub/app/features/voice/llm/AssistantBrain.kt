@@ -62,6 +62,9 @@ class AssistantBrain(
     // Nome do usuario e do assistente para o prompt. Suspend porque vem do DataStore.
     private val loadPersona: suspend () -> AssistantPersona = { AssistantPersona() },
     private val cache: IntentCache = InMemoryIntentCache(),
+    // Cache por significado (fatia 2): consultado so no miss do cache exato, pega
+    // parafrases. Null = desligado (modelo de embedding ainda nao disponivel).
+    private val semanticCache: SemanticIntentCache? = null,
     private val clock: () -> LocalDateTime = { LocalDateTime.now() },
     // Teto de rodadas do loop: evita um modelo que fica pedindo ferramenta sem
     // nunca concluir prender o ciclo de voz.
@@ -132,18 +135,27 @@ class AssistantBrain(
 
     // Hit de cache: so planos de uma unica tool [cacheable]. Re-executa e fala a
     // observacao direto. Null = miss ou a tool falhou (cai no fluxo normal).
+    // Caminho rapido: cache exato (sincrono, sempre disponivel). So no miss exato
+    // tenta o cache semantico (embedding, pega parafrases); assim o custo do
+    // embedding so aparece quando o texto nao e identico a algo ja aprendido.
     private suspend fun servedFromCache(transcript: String): String? {
-        val plan = cache.get(transcript) ?: return null
+        val plan = cache.get(transcript)
+            ?: semanticCache?.find(transcript)
+            ?: return null
         val tool = toolsByName[plan.toolName]?.takeIf { it.cacheable } ?: return null
         return runCatching { tool.execute(plan.argumentsJson) }.getOrNull()
     }
 
     // Guarda no cache so quando a volta resolveu numa unica tool cacheavel — nada
-    // com data, id ou escrita entra aqui.
+    // com data, id ou escrita entra aqui. Alimenta os dois caches: o exato (reuso
+    // instantaneo do pedido identico) e o semantico (parafrases depois).
     private fun rememberIfCacheable(transcript: String, executed: List<CachedPlan>) {
         val only = executed.singleOrNull() ?: return
         val tool = toolsByName[only.toolName] ?: return
-        if (tool.cacheable) cache.put(transcript, only)
+        if (tool.cacheable) {
+            cache.put(transcript, only)
+            semanticCache?.remember(transcript, only)
+        }
     }
 
     // Acao destrutiva: pede confirmacao antes de executar. Sem confirmar, nao toca

@@ -118,3 +118,27 @@ val MIGRATION_5_6 = object : Migration(5, 6) {
         )
     }
 }
+
+/**
+ * v6 -> v7: cache SEMANTICO do assistente. Cria a tabela "semantic_intent_cache",
+ * que guarda o plano de uma consulta cacheavel junto com o embedding do transcript
+ * para reusar por similaridade, nao so no pedido identico. Tabela separada da
+ * "intent_cache" (cache exato, caminho rapido). Migracao nao destrutiva: so cria a
+ * tabela, nenhuma linha existente muda.
+ */
+val MIGRATION_6_7 = object : Migration(6, 7) {
+    override fun migrate(db: SupportSQLiteDatabase) {
+        db.execSQL(
+            """
+            CREATE TABLE IF NOT EXISTS semantic_intent_cache (
+                transcript TEXT NOT NULL,
+                toolName TEXT NOT NULL,
+                argumentsJson TEXT NOT NULL,
+                embedding BLOB NOT NULL,
+                updatedAt INTEGER NOT NULL,
+                PRIMARY KEY(transcript)
+            )
+            """.trimIndent(),
+        )
+    }
+}

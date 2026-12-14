@@ -9,12 +9,14 @@ import com.deskhub.app.data.local.dao.EventDao
 import com.deskhub.app.data.local.dao.IntentCacheDao
 import com.deskhub.app.data.local.dao.NoteDao
 import com.deskhub.app.data.local.dao.PendingOperationDao
+import com.deskhub.app.data.local.dao.SemanticIntentCacheDao
 import com.deskhub.app.data.local.dao.TaskDao
 import com.deskhub.app.data.local.entity.CalendarEntity
 import com.deskhub.app.data.local.entity.EventEntity
 import com.deskhub.app.data.local.entity.IntentCacheEntity
 import com.deskhub.app.data.local.entity.NoteEntity
 import com.deskhub.app.data.local.entity.PendingOperationEntity
+import com.deskhub.app.data.local.entity.SemanticIntentCacheEntity
 import com.deskhub.app.data.local.entity.TaskEntity
 import com.deskhub.app.data.weather.local.SelectedLocationEntity
 import com.deskhub.app.data.weather.local.WeatherCacheEntity
@@ -30,8 +32,9 @@ import com.deskhub.app.data.weather.local.WeatherDao
         WeatherCacheEntity::class,
         CalendarEntity::class,
         IntentCacheEntity::class,
+        SemanticIntentCacheEntity::class,
     ],
-    version = 6,
+    version = 7,
     exportSchema = false,
 )
 abstract class DeskHubDatabase : RoomDatabase() {
@@ -42,6 +45,7 @@ abstract class DeskHubDatabase : RoomDatabase() {
     abstract fun weatherDao(): WeatherDao
     abstract fun calendarDao(): CalendarDao
     abstract fun intentCacheDao(): IntentCacheDao
+    abstract fun semanticIntentCacheDao(): SemanticIntentCacheDao
 
     companion object {
         private const val DB_NAME = "desk_hub.db"
@@ -55,7 +59,7 @@ abstract class DeskHubDatabase : RoomDatabase() {
             // downgrade — passa a falhar alto na abertura em vez de apagar os
             // dados em silencio. Tasks e notas sao locais (sem sync), entao um
             // wipe silencioso seria perda permanente.
-            .addMigrations(MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5, MIGRATION_5_6)
+            .addMigrations(MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5, MIGRATION_5_6, MIGRATION_6_7)
             .fallbackToDestructiveMigrationFrom(1)
             .build()
     }
