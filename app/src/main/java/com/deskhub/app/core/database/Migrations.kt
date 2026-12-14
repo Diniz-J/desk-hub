@@ -118,3 +118,24 @@ val MIGRATION_5_6 = object : Migration(5, 6) {
         )
     }
 }
+
+/**
+ * v6 -> v7: busca semantica (RAG) sobre as notas. Cria a tabela "note_embedding",
+ * que guarda o vetor do conteudo de cada nota (BLOB) para comparar por significado.
+ * E dado derivado, regenerado a partir da nota, entao comeca vazia e e preenchida
+ * pelo indexador. Migracao nao destrutiva: so cria a tabela, nenhuma linha muda.
+ */
+val MIGRATION_6_7 = object : Migration(6, 7) {
+    override fun migrate(db: SupportSQLiteDatabase) {
+        db.execSQL(
+            """
+            CREATE TABLE IF NOT EXISTS note_embedding (
+                noteId INTEGER NOT NULL,
+                embedding BLOB NOT NULL,
+                noteUpdatedAt INTEGER NOT NULL,
+                PRIMARY KEY(noteId)
+            )
+            """.trimIndent(),
+        )
+    }
+}
