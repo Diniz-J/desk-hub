@@ -183,6 +183,7 @@ class ServiceLocator(context: Context) {
             // Voz neural (TTS via modelo de audio BYOK) quando o assistente esta
             // configurado; cai no TTS do Android se nao, ou se a sintese falhar.
             speechOutput = RemoteSpeechOutput(
+                neuralEnabled = { preferencesRepository.assistantPreferences.first().neuralVoiceEnabled },
                 loadConfig = assistantConfigStore::load,
                 synthesizer = OpenAiCompatSpeechSynthesizer(llmOkHttp, llmJson),
                 fallback = AndroidSpeechOutput(appContext),
