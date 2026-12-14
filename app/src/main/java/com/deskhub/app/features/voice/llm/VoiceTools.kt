@@ -1,5 +1,6 @@
 package com.deskhub.app.features.voice.llm
 
+import com.deskhub.app.data.local.dao.NoteEmbeddingDao
 import com.deskhub.app.domain.model.CalendarEvent
 import com.deskhub.app.domain.model.Note
 import com.deskhub.app.domain.model.Task
@@ -41,7 +42,11 @@ fun defaultVoiceTools(
     weatherRepository: WeatherRepository,
     zone: ZoneId = ZoneId.systemDefault(),
     now: () -> Instant = Instant::now,
-): List<VoiceTool> = listOf(
+    // Busca semantica (RAG): so entra quando ha embedder on-device + indice. Ausente
+    // (testes, ou modelo indisponivel), a lista fica identica a antes — sem a tool.
+    embedder: Embedder? = null,
+    noteEmbeddingDao: NoteEmbeddingDao? = null,
+): List<VoiceTool> = listOfNotNull(
     CreateEventTool(eventRepository, zone),
     QueryAgendaTool(eventRepository, zone, now),
     CreateTaskTool(taskRepository, zone, now),
@@ -50,6 +55,11 @@ fun defaultVoiceTools(
     CreateNoteTool(noteRepository, now),
     QueryNotesTool(noteRepository),
     SearchNotesTool(noteRepository),
+    if (embedder != null && noteEmbeddingDao != null) {
+        SemanticSearchTool(noteRepository, embedder, noteEmbeddingDao)
+    } else {
+        null
+    },
     QueryWeatherTool(weatherRepository),
     // Destrutivas (fatia 3): passam pelo ConfirmDialog antes de executar.
     UpdateEventTool(eventRepository, zone),
@@ -334,6 +344,61 @@ private class SearchNotesTool(
     }
 
     private companion object { const val MAX_RESULTS = 5 }
+}
+
+/**
+ * Busca nas notas por SIGNIFICADO (embedding + cosseno), nao por palavra exata:
+ * complementa [SearchNotesTool] quando o usuario descreve o assunto com outras
+ * palavras. Embute a query no tablet (~4s) e compara com o indice de embeddings.
+ * Nao-cacheavel: depende das notas vivas e do sentido da query.
+ *
+ * Degrada sem travar: se o modelo nao esta pronto, devolve um aviso para o modelo
+ * cair na busca por palavra. Os limiares sao pontos de calibragem no device.
+ */
+private class SemanticSearchTool(
+    private val notes: NoteRepository,
+    private val embedder: Embedder,
+    private val embeddingDao: NoteEmbeddingDao,
+) : VoiceTool {
+    @Serializable private data class Args(val query: String = "")
+
+    override val spec = LlmToolSpec(
+        name = "semantic_search_notes",
+        description = "Busca nas notas por significado (nao por palavra exata). Use quando " +
+            "search_notes nao achar ou quando o assunto for descrito com outras palavras.",
+        parametersSchema = objectSchema(
+            required = listOf("query"),
+            properties = mapOf("query" to stringProp("O assunto a procurar nas notas, em linguagem natural.")),
+        ),
+    )
+
+    override suspend fun execute(argumentsJson: String): String {
+        val query = parseArgs(argumentsJson) { Args() }.query.trim()
+        if (query.isBlank()) return "Diga o que procurar nas notas."
+        val queryVec = embedder.embed(query)
+            ?: return "A busca por significado ainda nao esta pronta; tente a busca por palavra."
+        val stored = embeddingDao.getAll()
+        if (stored.isEmpty()) return "Ainda nao ha notas indexadas para busca por significado."
+        // Dataset pessoal e pequeno: compara a query com cada embedding em memoria.
+        val byId = notes.observeAll().first().associateBy { it.id }
+        val hits = stored
+            .mapNotNull { e -> byId[e.noteId]?.let { it to cosineSimilarity(queryVec, bytesToFloats(e.embedding)) } }
+            .filter { (_, score) -> score >= MIN_SCORE }
+            .sortedByDescending { (_, score) -> score }
+            .take(MAX_RESULTS)
+            .map { (note, _) -> note }
+        if (hits.isEmpty()) return "Nenhuma nota parecida com \"$query\"."
+        return "Encontrei: " + hits.joinToString("; ") { note ->
+            val label = note.title?.takeIf { it.isNotBlank() } ?: note.content.take(60)
+            "[id=${note.id}] $label"
+        } + "."
+    }
+
+    private companion object {
+        const val MAX_RESULTS = 5
+        // Piso de similaridade para filtrar ruido; calibrar no device.
+        const val MIN_SCORE = 0.4f
+    }
 }
 
 // --- Clima ---

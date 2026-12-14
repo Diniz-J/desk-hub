@@ -37,6 +37,7 @@ import com.deskhub.app.data.spotify.SpotifyTokenStore
 import com.deskhub.app.data.voice.AndroidEarcon
 import com.deskhub.app.data.voice.AndroidSpeechInput
 import com.deskhub.app.data.voice.AndroidSpeechOutput
+import com.deskhub.app.data.voice.MediaPipeEmbedder
 import com.deskhub.app.data.voice.RemoteSpeechOutput
 import com.deskhub.app.data.voice.VoskWakeWordDetector
 import com.deskhub.app.data.weather.GeocodingApi
@@ -45,6 +46,7 @@ import com.deskhub.app.features.voice.RuleIntentParser
 import com.deskhub.app.features.voice.VoiceAssistantViewModel
 import com.deskhub.app.features.voice.llm.AssistantBrain
 import com.deskhub.app.features.voice.llm.AssistantPersona
+import com.deskhub.app.features.voice.llm.NoteEmbeddingIndexer
 import com.deskhub.app.features.voice.llm.PersistentIntentCache
 import com.deskhub.app.features.voice.llm.defaultVoiceTools
 import com.deskhub.app.features.voice.llm.WebSearchClient
@@ -178,6 +180,19 @@ class ServiceLocator(context: Context) {
     // o llmClient/assistantConfigStore declarados adiante e para nao montar nada no
     // cold start — so quando a Home pede o microfone.
     val voiceAssistantFactory: VoiceAssistantViewModel.Factory by lazy {
+        // Busca semantica (RAG) sobre as notas. Constroi o embedder on-device (dispara
+        // o download do modelo so agora, no 1o uso de voz, nao no cold start) e inicia
+        // o indexador, que mantem o indice de embeddings em dia em background. O mesmo
+        // embedder e compartilhado com a tool de busca semantica.
+        val embedder = MediaPipeEmbedder(appContext, llmOkHttp)
+        NoteEmbeddingIndexer(
+            notes = noteRepository.observeAll(),
+            dao = database.noteEmbeddingDao(),
+            embedder = embedder,
+            scope = backgroundScope,
+            log = { android.util.Log.i("SemanticSearch", it) },
+        ).start()
+
         VoiceAssistantViewModel.Factory(
             speechInput = AndroidSpeechInput(appContext),
             // Voz neural (TTS via modelo de audio BYOK) quando o assistente esta
@@ -197,6 +212,8 @@ class ServiceLocator(context: Context) {
                     taskRepository,
                     noteRepository,
                     weatherRepository,
+                    embedder = embedder,
+                    noteEmbeddingDao = database.noteEmbeddingDao(),
                 ) + spotifyVoiceTools(spotifyRepository) +
                     webSearchVoiceTools(webSearchClient, webSearchConfigStore::load),
                 loadPersona = {
