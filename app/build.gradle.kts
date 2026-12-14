@@ -26,11 +26,10 @@ android {
 
     defaultConfig {
         applicationId = "com.deskhub.app"
-        // minSdk 26 (Android 8.0) is a safe landing zone for a modern tablet
-        // experience with Compose. The actual Samsung tablet model is TBD;
-        // keep this low enough to support older hardware without blocking
-        // common Compose APIs.
-        minSdk = 26
+        // minSdk 28 (Android 9): exigido pelo MediaPipe Text Embedder (cache
+        // semantico on-device). O alvo e o Galaxy Tab A7 Lite (Android 11/API 30),
+        // entao subir de 26 para 28 nao perde nenhum device real do projeto.
+        minSdk = 28
         targetSdk = 34
         versionCode = 1
         versionName = "0.1.0"
@@ -118,6 +117,9 @@ dependencies {
     // nativas; sem o classifier @aar o Android pega so o jar e quebra em runtime.
     implementation(libs.vosk.android)
     implementation("${libs.jna.get().module}:${libs.jna.get().version}@aar")
+
+    // Embedding de texto on-device (cache semantico): MediaPipe Text Embedder.
+    implementation(libs.mediapipe.tasks.text)
 
     testImplementation(libs.junit)
     // Servidor HTTP local para exercitar interceptors/authenticator do Spotify

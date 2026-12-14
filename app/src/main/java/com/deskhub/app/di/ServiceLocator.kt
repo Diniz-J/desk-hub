@@ -37,6 +37,7 @@ import com.deskhub.app.data.spotify.SpotifyTokenStore
 import com.deskhub.app.data.voice.AndroidEarcon
 import com.deskhub.app.data.voice.AndroidSpeechInput
 import com.deskhub.app.data.voice.AndroidSpeechOutput
+import com.deskhub.app.data.voice.MediaPipeEmbedder
 import com.deskhub.app.data.voice.RemoteSpeechOutput
 import com.deskhub.app.data.voice.VoskWakeWordDetector
 import com.deskhub.app.data.weather.GeocodingApi
@@ -46,6 +47,7 @@ import com.deskhub.app.features.voice.VoiceAssistantViewModel
 import com.deskhub.app.features.voice.llm.AssistantBrain
 import com.deskhub.app.features.voice.llm.AssistantPersona
 import com.deskhub.app.features.voice.llm.PersistentIntentCache
+import com.deskhub.app.features.voice.llm.SemanticIntentCache
 import com.deskhub.app.features.voice.llm.defaultVoiceTools
 import com.deskhub.app.features.voice.llm.WebSearchClient
 import com.deskhub.app.features.voice.llm.spotifyVoiceTools
@@ -204,6 +206,14 @@ class ServiceLocator(context: Context) {
                     AssistantPersona(userName = prefs.userName, assistantName = prefs.assistantName)
                 },
                 cache = PersistentIntentCache(database.intentCacheDao(), backgroundScope),
+                // Cache semantico: embedding on-device (EmbeddingGemma via MediaPipe,
+                // modelo baixado no 1o uso). Enquanto o modelo nao esta pronto, o embedder
+                // devolve null e o cache so da miss — sem efeito no fluxo.
+                semanticCache = SemanticIntentCache(
+                    embedder = MediaPipeEmbedder(appContext, llmOkHttp),
+                    dao = database.semanticIntentCacheDao(),
+                    scope = backgroundScope,
+                ),
             ),
             // Wake word real: Vosk offline, modelo PT baixado no 1o uso. A frase vem das
             // preferencias do board (vazia cai no padrao do detector).
