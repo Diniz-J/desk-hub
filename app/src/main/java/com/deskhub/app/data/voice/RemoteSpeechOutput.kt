@@ -13,10 +13,13 @@ import kotlin.math.min
 
 /**
  * Saida de voz neural: sintetiza a fala com o [SpeechSynthesizer] (modelo de audio
- * BYOK) e toca o mp3. Cai no [fallback] (TTS do Android) quando o assistente nao
- * esta configurado, a sintese falha ou a reproducao falha — a voz nunca some.
+ * BYOK) e toca o mp3. Cai no [fallback] (TTS do Android) quando a voz neural esta
+ * desligada, o assistente nao esta configurado, a sintese falha ou a reproducao
+ * falha — a voz nunca some. [neuralEnabled] e lido a cada fala para refletir o
+ * toggle das Settings sem recriar a saida.
  */
 class RemoteSpeechOutput(
+    private val neuralEnabled: suspend () -> Boolean,
     private val loadConfig: () -> AssistantConfig?,
     private val synthesizer: SpeechSynthesizer,
     private val fallback: SpeechOutput,
@@ -24,6 +27,7 @@ class RemoteSpeechOutput(
 
     override suspend fun speak(text: String) {
         if (text.isBlank()) return
+        if (!neuralEnabled()) return fallback.speak(text)
         val config = loadConfig()?.takeIf { it.isUsable } ?: return fallback.speak(text)
         val audio = synthesizer.synthesize(config, text).getOrNull()?.takeIf { it.isNotEmpty() }
             ?: return fallback.speak(text)

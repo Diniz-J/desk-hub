@@ -83,6 +83,7 @@ fun AssistantScreen(serviceLocator: ServiceLocator, modifier: Modifier = Modifie
         onWakeWord = boardVm::setWakeWord,
         onWakeWordEnabled = boardVm::setWakeWordEnabled,
         onSpokenReminders = boardVm::setSpokenReminders,
+        onNeuralVoice = boardVm::setNeuralVoice,
         modifier = modifier,
     )
 }
@@ -102,6 +103,7 @@ fun AssistantBoard(
     onWakeWord: (String) -> Unit = {},
     onWakeWordEnabled: (Boolean) -> Unit = {},
     onSpokenReminders: (Boolean) -> Unit = {},
+    onNeuralVoice: (Boolean) -> Unit = {},
 ) {
     val colors = DeskHubTheme.colors
     val typography = DeskHubTheme.typography
@@ -145,7 +147,7 @@ fun AssistantBoard(
         ) {
             BoardSectionLabel("Status")
             MetricRow("Modelo", if (ui.configured) "Conectado" else "Nao configurado")
-            MetricRow("Voz", if (ui.configured) "Neural (Gemini Flash)" else "Android")
+            MetricRow("Voz", if (ui.configured && ui.prefs.neuralVoiceEnabled) "Neural (Gemini Flash)" else "Android")
             MetricRow("Tap-to-talk", if (ui.prefs.tapToTalkEnabled) "Ligado" else "Desligado")
             MetricRow("Wake word", wakeWordLabel(ui.prefs.wakeWordEnabled, wakeStatus))
             MetricRow("Ultimo comando", lastCommand?.ifBlank { null } ?: "—")
@@ -194,6 +196,13 @@ fun AssistantBoard(
                 description = "Avisa por voz 15 min antes de um evento. Em silencio das 21h as 6h.",
                 checked = ui.prefs.spokenRemindersEnabled,
                 onCheckedChange = onSpokenReminders,
+            )
+            Spacer(Modifier.height(spacing.sm))
+            BoardToggleRow(
+                title = "Voz neural",
+                description = "Fala com a voz do modelo BYOK. Desligue para usar o TTS do Android, sem consumir credito.",
+                checked = ui.prefs.neuralVoiceEnabled,
+                onCheckedChange = onNeuralVoice,
             )
         }
     }
