@@ -199,7 +199,11 @@ class ServiceLocator(context: Context) {
             // configurado; cai no TTS do Android se nao, ou se a sintese falhar.
             speechOutput = RemoteSpeechOutput(
                 loadConfig = assistantConfigStore::load,
-                synthesizer = OpenAiCompatSpeechSynthesizer(llmOkHttp, llmJson),
+                synthesizer = OpenAiCompatSpeechSynthesizer(
+                    llmOkHttp,
+                    llmJson,
+                    log = { msg, t -> android.util.Log.w("TtsSynth", msg, t) },
+                ),
                 fallback = AndroidSpeechOutput(appContext),
             ),
             parser = RuleIntentParser(),

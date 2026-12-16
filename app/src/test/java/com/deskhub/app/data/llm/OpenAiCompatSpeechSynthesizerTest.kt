@@ -45,7 +45,7 @@ class OpenAiCompatSpeechSynthesizerTest {
         // Inclui campos extras (role, audios, usage) que a Abacus devolve de fato,
         // para garantir que o parse os ignora.
         .setBody(
-            """{"id":"x","object":"chat.completion","model":"gemini-2.5-flash-preview-tts",""" +
+            """{"id":"x","object":"chat.completion","model":"gemini-3.8-flash-tts",""" +
                 """"usage":{"total_tokens":1},"choices":[{"index":0,"finish_reason":"stop",""" +
                 """"message":{"role":"assistant","content":"","audios":[],""" +
                 """"audio":{"data":"$dataBase64","format":"$format"}}}]}""",
