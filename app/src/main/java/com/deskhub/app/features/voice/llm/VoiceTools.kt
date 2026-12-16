@@ -130,8 +130,8 @@ private class QueryAgendaTool(
             required = emptyList(),
             properties = mapOf(
                 "scope" to enumProp(
-                    "Recorte: 'next' (proximo), 'today' (hoje) ou 'week' (7 dias).",
-                    listOf("next", "today", "week"),
+                    "Recorte: 'next' (proximo), 'today' (hoje), 'tomorrow' (amanha) ou 'week' (7 dias).",
+                    listOf("next", "today", "tomorrow", "week"),
                 ),
             ),
         ),
@@ -148,6 +148,14 @@ private class QueryAgendaTool(
                     today.plusDays(1).atStartOfDay(zone).toInstant(),
                 ).first()
                 formatEvents(list, "hoje")
+            }
+            "tomorrow" -> {
+                val tomorrow = from.atZone(zone).toLocalDate().plusDays(1)
+                val list = events.observeInRange(
+                    tomorrow.atStartOfDay(zone).toInstant(),
+                    tomorrow.plusDays(1).atStartOfDay(zone).toInstant(),
+                ).first()
+                formatEvents(list, "amanha")
             }
             "week" -> {
                 val to = from.atZone(zone).toLocalDate().plusDays(7).atStartOfDay(zone).toInstant()

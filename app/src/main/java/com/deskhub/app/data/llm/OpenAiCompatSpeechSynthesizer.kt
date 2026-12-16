@@ -22,11 +22,13 @@ import java.util.Base64
  * [Result].
  *
  * [model] e [voice] sao os do TTS (nao o modelo do cerebro, que vem no
- * [AssistantConfig]). Default no Gemini 2.5 Flash TTS: no catalogo da Abacus a
- * saida de audio dele custa ~zero, enquanto modelos de audio da OpenAI cobram caro
- * pelo audio gerado — como o TTS roda a cada resposta, isso domina o custo. A voz
- * (nome estilo OpenAI) e mapeada para a voz Gemini equivalente. Trocaveis pelo
- * construtor se o onboarding definir outro.
+ * [AssistantConfig]). Default no Gemini 3.8 Flash TTS: o antigo
+ * gemini-2.5-flash-preview-tts foi aposentado pelo Google (shutdown em dez/2026) e
+ * parou de responder audio; na Abacus RouteLLM o sucessor e o gemini-3.8-flash-tts
+ * (nao ha variante lite no catalogo). Fica na familia Gemini porque o TTS roda a
+ * cada resposta, entao o audio domina o custo (modelos de audio da OpenAI cobram
+ * caro por audio gerado). A voz (nome estilo OpenAI) e mapeada para a voz Gemini
+ * equivalente. Trocaveis pelo construtor se o onboarding definir outro.
  *
  * Os modelos Gemini TTS ignoram o `format` pedido e sempre devolvem PCM L16 cru
  * (16-bit little-endian, mono, 24 kHz). Como o MediaPlayer nao toca PCM sem
@@ -36,9 +38,12 @@ import java.util.Base64
 class OpenAiCompatSpeechSynthesizer(
     private val httpClient: OkHttpClient,
     private val json: Json,
-    private val model: String = "gemini-2.5-flash-preview-tts",
+    private val model: String = "gemini-3.8-flash-tts",
     private val voice: String = "nova",
     private val pcmSampleRate: Int = 24_000,
+    // Log de diagnostico injetavel: default no-op para a classe seguir pura em teste
+    // JVM (android.util.Log nao existe la); o ServiceLocator liga no Logcat.
+    private val log: (String, Throwable?) -> Unit = { _, _ -> },
 ) : SpeechSynthesizer {
 
     override suspend fun synthesize(config: AssistantConfig, text: String): Result<ByteArray> =
@@ -47,8 +52,11 @@ class OpenAiCompatSpeechSynthesizer(
                 val url = config.baseUrl.trimEnd('/') + "/chat/completions"
                 val payload = AudioRequestDto(
                     model = model,
+                    // O gemini-3.8-flash-tts na Abacus nao aceita multiturn (recusa
+                    // system+user) e le verbatim qualquer instrucao junto do texto
+                    // (nao ha canal de estilo separado por aqui). Manda so o texto,
+                    // numa unica mensagem — o modelo TTS ja le com entonacao natural.
                     messages = listOf(
-                        AudioMessageDto("system", SYSTEM_PROMPT),
                         AudioMessageDto("user", text),
                     ),
                     modalities = listOf("text", "audio"),
@@ -80,6 +88,11 @@ class OpenAiCompatSpeechSynthesizer(
                         bytes
                     }
                 }
+            }.onFailure {
+                // A sintese nunca lanca (vira Result), mas o chamador cai no TTS do
+                // Android sem dizer por que. Loga o motivo (inclui o corpo do erro
+                // HTTP da Abacus, ex. modelo invalido) para diagnostico.
+                log("sintese de voz falhou (modelo=$model)", it)
             }
         }
 
@@ -112,17 +125,6 @@ class OpenAiCompatSpeechSynthesizer(
 
     private companion object {
         val JSON_MEDIA = "application/json".toMediaType()
-
-        // Pede entonacao natural (senao o Gemini TTS le monotono, "robotico") e, ao
-        // mesmo tempo, garante leitura verbatim: modelos de audio tendem a "responder"
-        // o texto em vez de so le-lo. Mantem a fala exatamente igual, em PT-BR.
-        const val SYSTEM_PROMPT =
-            "Você é a voz de um assistente pessoal. Leia a mensagem em português do " +
-                "Brasil com entonação natural, calorosa e conversacional, como uma pessoa " +
-                "falando, nunca monótono. Pronuncie nomes próprios de pessoas com " +
-                "naturalidade e a pronúncia correta do português do Brasil, sem soletrar " +
-                "nem mudar a entonação. Leia exatamente as palavras, sem adicionar nem " +
-                "remover nada."
     }
 }
 
